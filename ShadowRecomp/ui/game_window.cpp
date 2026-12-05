@@ -72,6 +72,28 @@ static bool IsImGuiBackendEvent(const SDL_Event& event)
     }
 }
 
+#ifdef __ANDROID__
+bool GameWindow::RefreshAndroidRenderWindow(bool* available)
+{
+    static bool s_windowLost = false;
+
+    auto window = (ANativeWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(s_pWindow), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    *available = window != nullptr;
+    if (window == nullptr)
+    {
+        s_windowLost = true;
+        return false;
+    }
+
+    if (!s_windowLost && window == s_renderWindow)
+        return false;
+
+    s_windowLost = false;
+    s_renderWindow = window;
+    return true;
+}
+#endif
+
 void GameWindow::DrainImGuiEvents()
 {
     std::vector<SDL_Event> eventsToProcess;

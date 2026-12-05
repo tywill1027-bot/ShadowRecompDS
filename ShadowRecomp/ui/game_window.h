@@ -14,6 +14,12 @@ class GameWindow
 public:
     static inline SDL_Window* s_pWindow = nullptr;
     static inline plume::RenderWindow s_renderWindow;
+#ifdef __ANDROID__
+    // Android destroys the window surface when the app leaves the screen and makes a new one
+    // when it returns. Returns true when s_renderWindow now holds a new surface the swap chain
+    // must be recreated for; *available is false while the app has no surface.
+    static bool RefreshAndroidRenderWindow(bool* available);
+#endif
 
     static inline int s_x;
     static inline int s_y;

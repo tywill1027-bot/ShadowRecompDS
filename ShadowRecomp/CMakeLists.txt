@@ -111,6 +111,7 @@ elseif (ANDROID)
         "os/android/logger_android.cpp"
         "os/android/media_android.cpp"
         "os/android/process_android.cpp"
+        "os/android/storage_android.cpp"
         "os/android/vulkan_driver_android.cpp"
         "os/linux/user_linux.cpp"
     )

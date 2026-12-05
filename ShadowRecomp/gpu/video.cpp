@@ -1940,7 +1940,13 @@ static void CreateImGuiBackend()
 	io.IniFilename = nullptr;
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 	io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+#ifdef __ANDROID__
+	// A touchscreen tap can press and release within one frame; let ImGui spread them
+	// over two frames so the tap registers as a click.
+	io.ConfigInputTrickleEventQueue = true;
+#else
 	io.ConfigInputTrickleEventQueue = false;
+#endif
 
 #ifdef ENABLE_IM_FONT_ATLAS_SNAPSHOT
 	IM_DELETE(io.Fonts);
@@ -2196,8 +2202,50 @@ static void ComputeViewportSize();
 
 static std::atomic<bool> g_swapChainRebuildRequested{ false };
 
+// These framebuffers may still use the old swapchain images.
+static void ClearSwapChainFramebuffers()
+{
+	std::lock_guard lock(g_surfaceRTsMutex);
+	g_backBuffer->framebuffers.clear();
+	for (auto* surface : g_resizableSurfaces)
+		surface->framebuffers.clear();
+	for (auto* texture : g_resizableTextures)
+	{
+		for (auto* alias : texture->surfaceRTs)
+		{
+			alias->framebuffers.clear();
+		}
+	}
+}
+
+#ifdef __ANDROID__
+static RenderSwapChainDesc g_swapChainDesc;
+#endif
+
 static void CheckSwapChain(bool canRebuild)
 {
+#ifdef __ANDROID__
+	// Rendering stops while the app has no surface, and the swap chain moves to the new
+	// surface Android creates when the app comes back.
+	bool windowAvailable = true;
+	if (canRebuild && GameWindow::RefreshAndroidRenderWindow(&windowAvailable))
+	{
+		Video::WaitForGPU();
+		ClearSwapChainFramebuffers();
+		g_swapChain.reset();
+		g_swapChainDesc.renderWindow = GameWindow::s_renderWindow;
+		g_swapChain = g_queue->createSwapChain(g_swapChainDesc);
+		g_swapChainValid = false;
+		LOG_UTILITY("Recreated the swap chain for a new Android window surface.");
+	}
+
+	if (!windowAvailable)
+	{
+		g_swapChainValid = false;
+		return;
+	}
+#endif
+
 	SetSwapChainVsync();
 	const bool isSwapChainInvalid = !g_swapChainValid;
 	const bool needsRebuild = isSwapChainInvalid || g_swapChain->needsResize();
@@ -2206,20 +2254,7 @@ static void CheckSwapChain(bool canRebuild)
 	if (needsRebuild && canRebuild)
 	{
 		Video::WaitForGPU();
-		{
-			std::lock_guard lock(g_surfaceRTsMutex);
-			// These framebuffers may still use the old swapchain images.
-			g_backBuffer->framebuffers.clear();
-			for (auto* surface : g_resizableSurfaces)
-				surface->framebuffers.clear();
-			for (auto* texture : g_resizableTextures)
-			{
-				for (auto* alias : texture->surfaceRTs)
-				{
-					alias->framebuffers.clear();
-				}
-			}
-		}
+		ClearSwapChainFramebuffers();
 
 		if (g_vulkan)
 			g_swapChainValid = Vulkan_RebuildSwapChain(isSwapChainInvalid ? "Swap Chain was invalid" : "size or present mode changed");
@@ -2663,6 +2698,9 @@ bool Video::CreateHostDevice(const char* sdlVideoDriver, bool graphicsApiRetry)
 	swapChainDesc.enablePresentWait = g_capabilities.presentWait;
 
 	g_swapChain = g_queue->createSwapChain(swapChainDesc);
+#ifdef __ANDROID__
+	g_swapChainDesc = swapChainDesc;
+#endif
 	SetSwapChainVsync();
 	g_swapChainValid = !g_swapChain->needsResize();
 

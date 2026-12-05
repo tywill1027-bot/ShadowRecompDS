@@ -2,6 +2,9 @@
 
 #ifndef __ANDROID__
 #include <nfd.h>
+#else
+#include <mutex>
+#include <os/android/storage_android.h>
 #endif
 #include <audio/embedded_player.h>
 #include <install/installer.h>
@@ -1177,6 +1180,62 @@ static void OnSourceDropped(X86Context* ctx, const char* file)
 }
 
 
+#ifdef __ANDROID__
+// The system file picker answers on the Java UI thread; the wizard loop picks the result up.
+static std::mutex g_pickedSourceMutex;
+static std::string g_pickedSource;
+static bool g_pickedSourceReady = false;
+
+static void OnAndroidFileDialog(void*, const char* const* fileList, int)
+{
+	std::lock_guard lock(g_pickedSourceMutex);
+	g_pickedSource = fileList != nullptr && fileList[0] != nullptr ? fileList[0] : "";
+	g_pickedSourceReady = fileList != nullptr;
+}
+
+static void OpenAndroidFilePicker()
+{
+	// Reading the picked ISO, or the folder around a picked default.xbe, by path
+	// needs "All files access"; ask for it first and let the user press Browse again.
+	if (!os::android::HasAllFilesAccess())
+	{
+		g_statusMessage = "Allow \"All files access\" for Shadow Recompiled DS, then press Browse again.";
+		os::android::RequestAllFilesAccess();
+		return;
+	}
+
+	static const SDL_DialogFileFilter filters[] = { { "Xbox ISO or default.xbe", "*" } };
+	SDL_ShowOpenFileDialog(OnAndroidFileDialog, nullptr, GameWindow::s_pWindow, filters, 1, nullptr, false);
+}
+
+static void PollAndroidFilePicker()
+{
+	std::string uri;
+	{
+		std::lock_guard lock(g_pickedSourceMutex);
+		if (!g_pickedSourceReady)
+			return;
+
+		g_pickedSourceReady = false;
+		uri = std::move(g_pickedSource);
+	}
+
+	if (uri.empty())
+		return; // Cancelled.
+
+	std::string path = os::android::ContentUriToPath(uri);
+	LOGF_UTILITY("Picked {} -> {}", uri, path);
+	if (path.empty())
+	{
+		g_statusMessage = "Pick the file from the device's own storage (Internal storage or SD card), not from Recent or another app.";
+		return;
+	}
+
+	OnSourceDropped(nullptr, path.c_str());
+	g_cursorPickDefault = true;
+}
+#endif
+
 static void OnCursorEvent(const SDL_Event& event)
 {
 	if (g_isClosing || !IsInputAllowed())
@@ -1358,8 +1417,7 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 			g_browseClicked = false;
 
 #ifdef __ANDROID__
-			// TODO(android): replace with an Android file picker (milestone 2).
-			g_statusMessage = "Copy your Xbox ISO into Android/data/<app>/files on the device, then restart.";
+			OpenAndroidFilePicker();
 #else
 			nfdu8filteritem_t filters[] = { {"Xbox ISO or default.xbe", "iso,xbe"} };
 			nfdu8char_t* outPath = nullptr;
@@ -1378,6 +1436,10 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 			}
 #endif
 		}
+
+#ifdef __ANDROID__
+		PollAndroidFilePicker();
+#endif
 
 		SDL_Event event;
 		while (SDL_PollEvent(&event))

@@ -1,6 +1,11 @@
 package io.github.shadowrecompds;
 
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -27,6 +32,37 @@ public class ShadowActivity extends SDLActivity {
         }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Called from native code: can the installer read shared storage by path? */
+    public static boolean hasAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return mSingleton != null && mSingleton.checkSelfPermission(
+            android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Called from native code: send the user to grant "All files access". */
+    public static void requestAllFilesAccess() {
+        final SDLActivity activity = (SDLActivity) mSingleton;
+        if (activity == null) {
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + activity.getPackageName()));
+                try {
+                    activity.startActivity(intent);
+                } catch (android.content.ActivityNotFoundException e) {
+                    activity.startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                }
+            } else {
+                activity.requestPermissions(new String[] {
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE }, 1);
+            }
+        });
     }
 
     @Override

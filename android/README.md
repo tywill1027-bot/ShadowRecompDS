@@ -70,7 +70,13 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 The app keeps everything in its external files folder:
 `/storage/emulated/0/Android/data/io.github.shadowrecompds/files/`.
-Until the Android installer exists, copy an installed `game` folder from a PC install there:
+
+On first launch the installer asks for an Xbox ISO or the `default.xbe` of an extracted copy.
+Browse asks once for "All files access" (Android kills and restarts the app when it is granted),
+then opens the system file picker. Pick the file from the device's own storage (internal or SD
+card) rather than Recent or another app, so the installer can read it by path.
+
+Without the installer, an installed `game` folder from a PC install can also be pushed directly:
 
 ```bash
 adb push <PC install>/game /storage/emulated/0/Android/data/io.github.shadowrecompds/files/
