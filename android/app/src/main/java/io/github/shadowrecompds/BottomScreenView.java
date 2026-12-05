@@ -11,13 +11,15 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.view.Choreographer;
+import android.view.Display;
 import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.Locale;
 
 /**
- * The bottom-screen UI: a tab bar over one content page, redrawn every display frame from
+ * The bottom-screen UI: a tab bar over one content page, redrawn up to 60 times a second from
  * the latest {@link GameState}: an enemy radar, the story route chart and a status page.
  * It's dressed in the game's own art and font ({@link GameArt}), read from the user's game
  * files, and falls back to plain shapes and the system font until (or unless) that loads.
@@ -48,7 +50,29 @@ public class BottomScreenView extends View {
     private final RectF rect = new RectF();
     private final Path path = new Path();
 
+    /** Redraws at most this often; more is wasted power on a 120 Hz panel. */
+    private static final float MAX_REDRAW_RATE = 60f;
+
     private int selectedTab = TAB_RADAR;
+    private boolean attached;
+    private int vsyncCount;
+
+    // Runs on every vsync while attached; invalidates on every n-th one so the view redraws
+    // at the panel's rate divided down to at most MAX_REDRAW_RATE (every other vsync at 120 Hz).
+    private final Choreographer.FrameCallback redrawTick = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!attached) return;
+            Display display = getDisplay();
+            float rate = display != null ? display.getRefreshRate() : MAX_REDRAW_RATE;
+            int divisor = Math.max(1, Math.round(rate / MAX_REDRAW_RATE));
+            if (++vsyncCount >= divisor) {
+                vsyncCount = 0;
+                invalidate();
+            }
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
     private boolean stateReady;
     private int lastFrame = -1;
     private long lastFrameChangeNanos;
@@ -60,6 +84,20 @@ public class BottomScreenView extends View {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attached = true;
+        Choreographer.getInstance().postFrameCallback(redrawTick);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        attached = false;
+        Choreographer.getInstance().removeFrameCallback(redrawTick);
+        super.onDetachedFromWindow();
     }
 
     public void selectTab(int tab) {
@@ -120,9 +158,6 @@ public class BottomScreenView extends View {
                 break;
         }
         drawTabBar(canvas);
-
-        // Redraw on the next display frame while visible.
-        postInvalidateOnAnimation();
     }
 
     // ---- Shared drawing ----
