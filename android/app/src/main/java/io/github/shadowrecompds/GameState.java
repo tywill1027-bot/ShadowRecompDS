@@ -21,7 +21,8 @@ public final class GameState {
     private static final int SLOT_ROUTE_COUNT = 11;
     private static final int SLOT_ROUTE = 12;
     public static final int MAX_ROUTE = 16;
-    private static final int SLOT_ENEMY_COUNT = SLOT_ROUTE + MAX_ROUTE;
+    private static final int SLOT_ROUTE_NEXT = SLOT_ROUTE + MAX_ROUTE;
+    private static final int SLOT_ENEMY_COUNT = SLOT_ROUTE_NEXT + 3;
     private static final int SLOT_ENEMIES = SLOT_ENEMY_COUNT + 1;
     public static final int MAX_ENEMIES = 64;
     private static final int SLOT_COUNT = SLOT_ENEMIES + MAX_ENEMIES * 4;
@@ -30,6 +31,13 @@ public final class GameState {
     private static final int FLAG_IN_MAIN_MENU = 1 << 1;
     private static final int FLAG_LOADING = 1 << 2;
     private static final int FLAG_CAMERA_VALID = 1 << 3;
+
+    public static final int MISSION_DARK = 0;
+    public static final int MISSION_NEUTRAL = 1;
+    public static final int MISSION_HERO = 2;
+    /** routeNext values that aren't stage IDs. */
+    public static final int ROUTE_NONE = -1;
+    public static final int ROUTE_ENDING = 0;
 
     public static final int ENEMY_OTHER = 0;
     public static final int ENEMY_BLACK_ARMS = 1;
@@ -57,6 +65,11 @@ public final class GameState {
     /** Stage IDs of the current story playthrough, oldest first. */
     public final int[] route = new int[MAX_ROUTE];
     public int routeCount;
+    /**
+     * Where the newest stage's dark, neutral and hero missions lead (past any boss): a stage
+     * ID, {@link #ROUTE_ENDING}, or {@link #ROUTE_NONE} where it has no such mission.
+     */
+    public final int[] routeNext = new int[3];
 
     /** Enemies nearest the player first: x, y, z, kind for each. */
     public final float[] enemies = new float[MAX_ENEMIES * 4];
@@ -93,6 +106,10 @@ public final class GameState {
         routeCount = Math.min((int) values[SLOT_ROUTE_COUNT], MAX_ROUTE);
         for (int i = 0; i < routeCount; i++) {
             route[i] = (int) values[SLOT_ROUTE + i];
+        }
+
+        for (int i = 0; i < 3; i++) {
+            routeNext[i] = (int) values[SLOT_ROUTE_NEXT + i];
         }
 
         enemyCount = Math.min((int) values[SLOT_ENEMY_COUNT], MAX_ENEMIES);

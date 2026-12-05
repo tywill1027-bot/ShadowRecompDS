@@ -31,6 +31,8 @@ namespace os::android::dual_screen
 
     static constexpr uint32_t MAX_ROUTE = 16;
     static constexpr uint32_t MAX_ENEMIES = 64;
+    static constexpr int32_t ROUTE_NONE = -1;
+    static constexpr int32_t ROUTE_ENDING = 0;
 
     struct State
     {
@@ -50,6 +52,11 @@ namespace os::android::dual_screen
         // playthrough, oldest first, as the pause menu's story route shows it.
         uint32_t routeCount;
         int32_t route[MAX_ROUTE];
+
+        // Where the newest on-chart stage's dark, neutral and hero missions lead (past any
+        // boss): a stage ID, ROUTE_ENDING for an ending, or ROUTE_NONE where the stage has no
+        // such mission.
+        int32_t routeNext[3];
 
         // Live enemies, nearest to the player first.
         uint32_t enemyCount;

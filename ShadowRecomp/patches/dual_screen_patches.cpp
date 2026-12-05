@@ -27,6 +27,17 @@ namespace
     constexpr uint32_t ENEMY_MODEL = 0x30;
     constexpr uint32_t MODEL_POSITION = 0x04;
 
+    // enemy + 0x14 is its AI; the AI's current state (a static EnemyAIState object) is at + 0x2C.
+    // Beaten GUN soldiers aren't destroyed: they fall into GunSoldierAI_ToHinshi / _Hinshi
+    // ("near death") and lie there. Other enemies pass through EnemyBaseAI_Dead before they go.
+    constexpr uint32_t ENEMY_AI = 0x14;
+    constexpr uint32_t AI_STATE = 0x2C;
+    constexpr uint32_t DEFEATED_STATE_VTABLES[] = {
+        0x4526A4, // EnemyBaseAI_Dead
+        0x457E38, // GunSoldierAI_ToHinshi
+        0x457E54, // GunSoldierAI_Hinshi
+    };
+
     // Story progress (static object at 0x545780, published through the pointer at 0x549640 once
     // the game has built it). + 0x30 is the index of the newest entry (-1 when empty), + 0x34
     // an array of stage-table indices. The stage table (0x462E00, 0x50-byte entries) starts
@@ -37,6 +48,13 @@ namespace
     constexpr uint32_t STAGE_TABLE = 0x462E00;
     constexpr uint32_t STAGE_TABLE_STRIDE = 0x50;
     constexpr uint32_t STAGE_TABLE_COUNT = 59;
+    // Each stage-table entry lists its dark, neutral and hero missions at + 0x1C, 12 bytes
+    // each: the stage-table index played next (a boss's entry passes on to the stage after it
+    // through the same mission slot; 0xFFFFFFFE ends the story), then the mission's ID, -1
+    // where the stage has no such mission.
+    constexpr uint32_t STAGE_MISSIONS = 0x1C;
+    constexpr uint32_t STAGE_MISSION_STRIDE = 12;
+    constexpr uint32_t STAGE_INDEX_ENDING = 0xFFFFFFFE;
 
     // The game's screens (static at 0x537750) keep their view matrix at + 0x3C, an RwMatrix
     // (right, up, at, pos rows) mapping world space to camera space (-z forward, +x screen right).
@@ -69,6 +87,20 @@ namespace
             return nullptr;
         auto* name = (const char*)g_memory.Translate(typeDescriptor + 8);
         return std::strncmp(name, ".?A", 3) == 0 ? name : nullptr;
+    }
+
+    bool IsDefeated(uint32_t enemy)
+    {
+        uint8_t* base = g_memory.base; // for the X86_LOAD_* macros
+        uint32_t ai = X86_LOAD_U32(enemy + ENEMY_AI);
+        if (!IsGuestPointer(ai))
+            return false;
+        uint32_t state = X86_LOAD_U32(ai + AI_STATE);
+        if (!IsGuestPointer(state))
+            return false;
+        uint32_t vtable = X86_LOAD_U32(state);
+        return std::find(std::begin(DEFEATED_STATE_VTABLES), std::end(DEFEATED_STATE_VTABLES), vtable)
+            != std::end(DEFEATED_STATE_VTABLES);
     }
 
     ds::EnemyKind ClassifyEnemy(uint32_t enemy)
@@ -107,7 +139,7 @@ namespace
             for (uint32_t enemy : g_enemies)
             {
                 uint32_t model = X86_LOAD_U32(enemy + ENEMY_MODEL);
-                if (!IsGuestPointer(model))
+                if (!IsGuestPointer(model) || IsDefeated(enemy))
                     continue;
 
                 auto* pos = (RwV3d*)g_memory.Translate(model + MODEL_POSITION);
@@ -161,8 +193,45 @@ namespace
         state.flags |= ds::STATE_CAMERA_VALID;
     }
 
+    int32_t StageId(uint32_t stageIndex)
+    {
+        uint8_t* base = g_memory.base; // for the X86_LOAD_* macros
+        return int32_t(X86_LOAD_U32(STAGE_TABLE + stageIndex * STAGE_TABLE_STRIDE));
+    }
+
+    bool IsBossStage(int32_t stageId)
+    {
+        return (stageId % 100) / 10 != 0;
+    }
+
+    // Where the stage's mission (0 dark, 1 neutral, 2 hero) leads, past any boss fight.
+    int32_t MissionDestination(uint32_t stageIndex, uint32_t mission)
+    {
+        uint8_t* base = g_memory.base; // for the X86_LOAD_* macros
+        uint32_t slot = STAGE_TABLE + stageIndex * STAGE_TABLE_STRIDE + STAGE_MISSIONS + mission * STAGE_MISSION_STRIDE;
+        if (X86_LOAD_U32(slot + 4) == 0xFFFFFFFFu)
+            return ds::ROUTE_NONE;
+
+        uint32_t next = X86_LOAD_U32(slot);
+        for (int hops = 0; hops < 4; hops++)
+        {
+            if (next == STAGE_INDEX_ENDING)
+                return ds::ROUTE_ENDING;
+            if (next >= STAGE_TABLE_COUNT)
+                return ds::ROUTE_NONE;
+            int32_t id = StageId(next);
+            if (!IsBossStage(id))
+                return id;
+            next = X86_LOAD_U32(STAGE_TABLE + next * STAGE_TABLE_STRIDE + STAGE_MISSIONS + mission * STAGE_MISSION_STRIDE);
+        }
+        return ds::ROUTE_NONE;
+    }
+
     void CollectRoute(ds::State& state)
     {
+        for (int32_t& next : state.routeNext)
+            next = ds::ROUTE_NONE;
+
         uint8_t* base = g_memory.base; // for the X86_LOAD_* macros
         uint32_t progress = X86_LOAD_U32(STORY_PROGRESS_PTR);
         if (!IsGuestPointer(progress))
@@ -179,7 +248,13 @@ namespace
             uint32_t stageIndex = X86_LOAD_U32(progress + STORY_ENTRIES + uint32_t(i) * 4);
             if (stageIndex >= STAGE_TABLE_COUNT)
                 continue;
-            state.route[state.routeCount++] = int32_t(X86_LOAD_U32(STAGE_TABLE + stageIndex * STAGE_TABLE_STRIDE));
+            int32_t id = StageId(stageIndex);
+            state.route[state.routeCount++] = id;
+            if (!IsBossStage(id))
+            {
+                for (uint32_t mission = 0; mission < 3; mission++)
+                    state.routeNext[mission] = MissionDestination(stageIndex, mission);
+            }
         }
     }
 }

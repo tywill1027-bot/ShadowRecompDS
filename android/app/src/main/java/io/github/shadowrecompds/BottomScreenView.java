@@ -1,10 +1,15 @@
 package io.github.shadowrecompds;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.LightingColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
@@ -14,6 +19,8 @@ import java.util.Locale;
 /**
  * The bottom-screen UI: a tab bar over one content page, redrawn every display frame from
  * the latest {@link GameState}: an enemy radar, the story route chart and a status page.
+ * It's dressed in the game's own art and font ({@link GameArt}), read from the user's game
+ * files, and falls back to plain shapes and the system font until (or unless) that loads.
  */
 public class BottomScreenView extends View {
 
@@ -24,15 +31,20 @@ public class BottomScreenView extends View {
 
     private static final int COLOR_BACKGROUND = 0xFF0B0B0F;
     private static final int COLOR_PANEL = 0xFF16161C;
-    private static final int COLOR_ACCENT = 0xFFC8102E;
-    private static final int COLOR_TEXT = 0xFFECECEC;
-    private static final int COLOR_TEXT_DIM = 0xFF8A8A94;
+    private static final int COLOR_RED = 0xFFC8102E;      // Shadow's red, as in the menus
+    private static final int COLOR_ROUTE_BLUE = 0xFF3C8DDC;
+    private static final int COLOR_TEXT = 0xFFF4F4F4;
+    private static final int COLOR_TEXT_DIM = 0xFFA4A4AE;
+    private static final int COLOR_OUTLINE = 0xE0000000;
 
     private final GameState state = new GameState();
+    private final GameArt art;
     private final float dp;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final ColorFilter dimFilter = new LightingColorFilter(0xFF707078, 0);
     private final RectF rect = new RectF();
     private final Path path = new Path();
 
@@ -43,8 +55,10 @@ public class BottomScreenView extends View {
 
     public BottomScreenView(Context context) {
         super(context);
+        art = GameArt.get(context);
         dp = context.getResources().getDisplayMetrics().density;
         stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
         text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
     }
 
@@ -58,7 +72,7 @@ public class BottomScreenView extends View {
     }
 
     private float tabBarHeight() {
-        return 56 * dp;
+        return 60 * dp;
     }
 
     @Override
@@ -90,51 +104,119 @@ public class BottomScreenView extends View {
             lastFrameChangeNanos = now;
         }
 
-        canvas.drawColor(COLOR_BACKGROUND);
-        drawTabBar(canvas);
-
         float top = tabBarHeight();
         switch (selectedTab) {
-            case TAB_RADAR: drawRadar(canvas, top); break;
-            case TAB_ROUTE: drawRoute(canvas, top); break;
-            default: drawStatus(canvas, top, now); break;
+            case TAB_RADAR:
+                drawBackground(canvas, art.radarBackground, 0x80000000);
+                drawRadar(canvas, top);
+                break;
+            case TAB_ROUTE:
+                drawBackground(canvas, art.routeBackground, 0x40000000);
+                drawRoute(canvas, top);
+                break;
+            default:
+                drawBackground(canvas, art.statusBackground, 0xB0000000);
+                drawStatus(canvas, top, now);
+                break;
         }
+        drawTabBar(canvas);
 
         // Redraw on the next display frame while visible.
         postInvalidateOnAnimation();
     }
 
+    // ---- Shared drawing ----
+
+    /** Fills the view with the bitmap, cropped to cover it, under a darkening veil. */
+    private void drawBackground(Canvas canvas, Bitmap bitmap, int veil) {
+        canvas.drawColor(COLOR_BACKGROUND);
+        if (bitmap != null) {
+            float scale = Math.max(getWidth() / (float) bitmap.getWidth(), getHeight() / (float) bitmap.getHeight());
+            float w = bitmap.getWidth() * scale, h = bitmap.getHeight() * scale;
+            rect.set((getWidth() - w) / 2, (getHeight() - h) / 2, (getWidth() + w) / 2, (getHeight() + h) / 2);
+            bitmapPaint.setColorFilter(null);
+            canvas.drawBitmap(bitmap, null, rect, bitmapPaint);
+            canvas.drawColor(veil);
+        }
+    }
+
+    private void drawBitmap(Canvas canvas, Bitmap bitmap, float left, float top, float right, float bottom, ColorFilter filter) {
+        rect.set(left, top, right, bottom);
+        bitmapPaint.setColorFilter(filter);
+        canvas.drawBitmap(bitmap, null, rect, bitmapPaint);
+        bitmapPaint.setColorFilter(null);
+    }
+
+    /** Draws the bitmap scaled to fit (w, h) around its centre; returns its drawn width. */
+    private float drawFitted(Canvas canvas, Bitmap bitmap, float centerX, float centerY, float w, float h) {
+        float scale = Math.min(w / bitmap.getWidth(), h / bitmap.getHeight());
+        float bw = bitmap.getWidth() * scale, bh = bitmap.getHeight() * scale;
+        drawBitmap(canvas, bitmap, centerX - bw / 2, centerY - bh / 2, centerX + bw / 2, centerY + bh / 2, null);
+        return bw;
+    }
+
+    /** Text in the game's font when it's loaded; the cell spans [top, top + height]. */
+    private float drawText(Canvas canvas, String value, float x, float top, float height, GameFont.Align align, int color) {
+        GameFont font = art.font;
+        if (font != null) {
+            return font.draw(canvas, value, x, top, height, align, color, COLOR_OUTLINE);
+        }
+        text.setTextSize(height * 0.8f);
+        text.setColor(color);
+        text.setTextAlign(align == GameFont.Align.LEFT ? Paint.Align.LEFT
+            : align == GameFont.Align.CENTER ? Paint.Align.CENTER : Paint.Align.RIGHT);
+        canvas.drawText(value, x, top + height * 0.78f, text);
+        return text.measureText(value);
+    }
+
+    private float measureText(String value, float height) {
+        GameFont font = art.font;
+        if (font != null) return font.measure(value, height);
+        text.setTextSize(height * 0.8f);
+        return text.measureText(value);
+    }
+
     private void drawTabBar(Canvas canvas) {
         float height = tabBarHeight();
         float tabWidth = getWidth() / (float) TAB_TITLES.length;
+        Bitmap[] stones = art.stoneTiles;
+        Bitmap blue = art.blueTile;
 
-        fill.setColor(COLOR_PANEL);
-        canvas.drawRect(0, 0, getWidth(), height, fill);
-
-        text.setTextSize(16 * dp);
-        text.setTextAlign(Paint.Align.CENTER);
+        if (stones == null || blue == null) {
+            fill.setColor(COLOR_PANEL);
+            canvas.drawRect(0, 0, getWidth(), height, fill);
+        }
+        float inset = 4 * dp;
         for (int i = 0; i < TAB_TITLES.length; i++) {
             boolean selected = i == selectedTab;
-            text.setColor(selected ? COLOR_TEXT : COLOR_TEXT_DIM);
-            float centerX = tabWidth * (i + 0.5f);
-            canvas.drawText(TAB_TITLES[i], centerX, height / 2 + 6 * dp, text);
-            if (selected) {
-                fill.setColor(COLOR_ACCENT);
-                canvas.drawRect(tabWidth * i + 12 * dp, height - 4 * dp, tabWidth * (i + 1) - 12 * dp, height, fill);
+            float left = tabWidth * i + inset, right = tabWidth * (i + 1) - inset;
+            if (stones != null && blue != null) {
+                drawBitmap(canvas, selected ? blue : stones[i], left, inset, right, height - inset,
+                    selected ? null : dimFilter);
+            } else if (selected) {
+                fill.setColor(COLOR_RED);
+                canvas.drawRect(left + 8 * dp, height - 4 * dp, right - 8 * dp, height, fill);
             }
+            float textHeight = 26 * dp;
+            drawText(canvas, TAB_TITLES[i], tabWidth * (i + 0.5f), (height - textHeight) / 2, textHeight,
+                GameFont.Align.CENTER, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
         }
     }
+
+    // ---- Radar ----
 
     // Radar ranges in game units (around one per centimetre); tapping the radar cycles them.
     private static final float[] RADAR_RANGES = { 1000f, 2000f, 4000f, 8000f };
     private static final float HEIGHT_MARK = 200f;
 
-    private static final int COLOR_BLACK_ARMS = 0xFFE0384F;
-    private static final int COLOR_GUN = 0xFF4FA3FF;
-    private static final int COLOR_EGGMAN = 0xFFFFC23D;
+    private static final int COLOR_BLACK_ARMS = 0xFFE0303F;
+    private static final int COLOR_GUN = 0xFF3C8DDC;
+    private static final int COLOR_EGGMAN = 0xFFF0B428;
     private static final int COLOR_OTHER_ENEMY = 0xFFB0B0B8;
 
     private int radarRange = 1;
+    private Bitmap ringBitmap;
+    private BitmapShader ringShader;
 
     private static int enemyColor(int kind) {
         switch (kind) {
@@ -146,36 +228,37 @@ public class BottomScreenView extends View {
     }
 
     private void drawRadar(Canvas canvas, float top) {
+        float footer = 44 * dp;
         float centerX = getWidth() / 2f;
-        float centerY = top + (getHeight() - top) / 2f;
-        float radius = Math.min(getWidth(), getHeight() - top) / 2f - 28 * dp;
+        float centerY = top + (getHeight() - top - footer) / 2f + 6 * dp;
+        float radius = Math.min(getWidth(), getHeight() - top - footer) / 2f - 18 * dp;
         float range = RADAR_RANGES[radarRange];
 
-        fill.setColor(COLOR_PANEL);
+        fill.setColor(0xC00C0C10);
         canvas.drawCircle(centerX, centerY, radius, fill);
 
         stroke.setStrokeWidth(2 * dp);
-        stroke.setColor(0x55C8102E);
-        for (int ring = 1; ring <= 3; ring++) {
+        stroke.setColor(0x60B4B4BE);
+        for (int ring = 1; ring < 3; ring++) {
             canvas.drawCircle(centerX, centerY, radius * ring / 3f, stroke);
         }
-        stroke.setColor(0x33C8102E);
+        stroke.setColor(0x30B4B4BE);
         canvas.drawLine(centerX - radius, centerY, centerX + radius, centerY, stroke);
         canvas.drawLine(centerX, centerY - radius, centerX, centerY + radius, stroke);
 
         // Sweep
         double sweep = (System.nanoTime() / 1e9) * Math.PI;
-        stroke.setColor(0x66C8102E);
-        stroke.setStrokeWidth(3 * dp);
+        stroke.setColor(0x80C8102E);
+        stroke.setStrokeWidth(4 * dp);
         canvas.drawLine(centerX, centerY, centerX + (float) Math.sin(sweep) * radius,
             centerY - (float) Math.cos(sweep) * radius, stroke);
 
-        text.setTextSize(12 * dp);
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setColor(COLOR_TEXT_DIM);
+        drawRadarRim(canvas, centerX, centerY, radius);
+
+        float labelHeight = 17 * dp;
         for (int ring = 1; ring <= 3; ring++) {
-            canvas.drawText(String.valueOf(Math.round(range * ring / 3f)),
-                centerX + 4 * dp, centerY - radius * ring / 3f + 14 * dp, text);
+            drawText(canvas, String.valueOf(Math.round(range * ring / 3f)), centerX + 6 * dp,
+                centerY - radius * ring / 3f + 4 * dp, labelHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
         }
 
         int[] counts = new int[4];
@@ -205,49 +288,94 @@ public class BottomScreenView extends View {
 
                 int color = enemyColor(kind);
                 if (inRange) {
-                    fill.setColor(color);
-                    canvas.drawCircle(x, y, 8 * dp, fill);
+                    drawEnemyMark(canvas, x, y, 9 * dp, color);
                     if (Math.abs(dy) > HEIGHT_MARK) {
-                        drawTriangle(canvas, x, y - 14 * dp * Math.signum(dy), 5 * dp, dy > 0, color);
+                        drawTriangle(canvas, x, y - 16 * dp * Math.signum(dy), 5 * dp, dy > 0, color);
                     }
                 } else {
-                    fill.setColor((color & 0x00FFFFFF) | 0x80000000);
+                    fill.setColor((color & 0x00FFFFFF) | 0x90000000);
                     canvas.drawCircle(x, y, 4 * dp, fill);
                 }
             }
         }
 
-        // The player at the centre, facing up.
-        drawTriangle(canvas, centerX, centerY, 11 * dp, true, state.playerValid ? COLOR_TEXT : COLOR_TEXT_DIM);
+        // The player at the centre, facing up: a black arrow edged in Shadow's red.
+        drawPlayerMark(canvas, centerX, centerY, 15 * dp);
 
-        float textY = getHeight() - 16 * dp;
-        text.setTextSize(14 * dp);
-        text.setTextAlign(Paint.Align.LEFT);
+        float textHeight = 22 * dp;
+        float textTop = getHeight() - footer + (footer - textHeight) / 2;
         if (!state.playerValid) {
-            text.setColor(COLOR_TEXT_DIM);
-            canvas.drawText("No player in this scene", 16 * dp, textY, text);
+            drawText(canvas, "No player in this scene", 16 * dp, textTop, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
         } else {
             float x = 16 * dp;
-            x = drawLegend(canvas, x, textY, COLOR_BLACK_ARMS, "Black Arms", counts[GameState.ENEMY_BLACK_ARMS]);
-            x = drawLegend(canvas, x, textY, COLOR_GUN, "GUN", counts[GameState.ENEMY_GUN]);
-            x = drawLegend(canvas, x, textY, COLOR_EGGMAN, "Eggman", counts[GameState.ENEMY_EGGMAN]);
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_BLACK_ARMS, "Black Arms", counts[GameState.ENEMY_BLACK_ARMS]);
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_GUN, "GUN", counts[GameState.ENEMY_GUN]);
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_EGGMAN, "Eggman", counts[GameState.ENEMY_EGGMAN]);
             if (counts[GameState.ENEMY_OTHER] > 0) {
-                drawLegend(canvas, x, textY, COLOR_OTHER_ENEMY, "Other", counts[GameState.ENEMY_OTHER]);
+                drawLegend(canvas, x, textTop, textHeight, COLOR_OTHER_ENEMY, "Other", counts[GameState.ENEMY_OTHER]);
             }
         }
-
-        text.setTextAlign(Paint.Align.RIGHT);
-        text.setColor(COLOR_TEXT_DIM);
-        canvas.drawText("Range " + Math.round(range) + " · tap to change", getWidth() - 16 * dp, textY, text);
+        drawText(canvas, "Range " + Math.round(range), getWidth() - 16 * dp, top + 10 * dp,
+            textHeight, GameFont.Align.RIGHT, COLOR_TEXT);
+        drawText(canvas, "tap to change", getWidth() - 16 * dp, top + 12 * dp + textHeight,
+            17 * dp, GameFont.Align.RIGHT, COLOR_TEXT_DIM);
     }
 
-    private float drawLegend(Canvas canvas, float x, float y, int color, String label, int count) {
+    /** The radar's rim: a band of the route screen's stone, edged in black. */
+    private void drawRadarRim(Canvas canvas, float centerX, float centerY, float radius) {
+        Bitmap[] stones = art.stoneTiles;
+        float width = 9 * dp;
+        stroke.setColor(0xFF000000);
+        stroke.setStrokeWidth(width + 4 * dp);
+        canvas.drawCircle(centerX, centerY, radius, stroke);
+        if (stones != null) {
+            if (ringBitmap != stones[1]) {
+                ringBitmap = stones[1];
+                // The tile's middle, without its rounded black border.
+                Bitmap middle = Bitmap.createBitmap(ringBitmap, 8, 6, ringBitmap.getWidth() - 16, ringBitmap.getHeight() - 12);
+                ringShader = new BitmapShader(middle, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
+            }
+            stroke.setShader(ringShader);
+            stroke.setColor(0xFFFFFFFF);
+        } else {
+            stroke.setColor(0xFF8A8A94);
+        }
+        stroke.setStrokeWidth(width);
+        canvas.drawCircle(centerX, centerY, radius, stroke);
+        stroke.setShader(null);
+    }
+
+    private void drawEnemyMark(Canvas canvas, float x, float y, float size, int color) {
+        fill.setColor(0xFF000000);
+        canvas.drawCircle(x, y, size + 2.5f * dp, fill);
         fill.setColor(color);
-        canvas.drawCircle(x + 6 * dp, y - 5 * dp, 6 * dp, fill);
-        text.setColor(COLOR_TEXT);
-        String value = label + " " + count;
-        canvas.drawText(value, x + 16 * dp, y, text);
-        return x + 16 * dp + text.measureText(value) + 20 * dp;
+        canvas.drawCircle(x, y, size, fill);
+        fill.setColor(0x60FFFFFF);
+        canvas.drawCircle(x - size * 0.3f, y - size * 0.3f, size * 0.35f, fill);
+    }
+
+    private void drawPlayerMark(Canvas canvas, float x, float y, float size) {
+        path.reset();
+        path.moveTo(x, y - size);
+        path.lineTo(x + size * 0.75f, y + size * 0.8f);
+        path.lineTo(x, y + size * 0.4f);
+        path.lineTo(x - size * 0.75f, y + size * 0.8f);
+        path.close();
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        stroke.setColor(0xFF000000);
+        stroke.setStrokeWidth(6 * dp);
+        canvas.drawPath(path, stroke);
+        stroke.setColor(state.playerValid ? COLOR_RED : 0xFF606068);
+        stroke.setStrokeWidth(3 * dp);
+        canvas.drawPath(path, stroke);
+        fill.setColor(0xFF141418);
+        canvas.drawPath(path, fill);
+    }
+
+    private float drawLegend(Canvas canvas, float x, float top, float height, int color, String label, int count) {
+        drawEnemyMark(canvas, x + 7 * dp, top + height / 2, 6 * dp, color);
+        float width = drawText(canvas, label + " " + count, x + 20 * dp, top, height, GameFont.Align.LEFT, COLOR_TEXT);
+        return x + 20 * dp + width + 22 * dp;
     }
 
     private void drawTriangle(Canvas canvas, float x, float y, float size, boolean up, int color) {
@@ -261,14 +389,17 @@ public class BottomScreenView extends View {
         canvas.drawPath(path, fill);
     }
 
+    // ---- Story route ----
+
     private void drawRoute(Canvas canvas, float top) {
-        float pad = 16 * dp;
-        float headerHeight = 44 * dp;
+        float pad = 14 * dp;
+        float headerHeight = 66 * dp;
         float chartTop = top + headerHeight;
-        float columnWidth = (getWidth() - pad * 2) / (StoryRoute.LEVELS + 1); // + The Last Way
+        int columns = StoryRoute.LEVELS + 1; // + the endings
+        float columnWidth = (getWidth() - pad * 2) / columns;
         float rowHeight = (getHeight() - chartTop - pad) / StoryRoute.COLUMNS;
-        float boxWidth = columnWidth * 0.86f;
-        float boxHeight = Math.min(rowHeight * 0.66f, 64 * dp);
+        float boxWidth = columnWidth * 0.84f;
+        float boxHeight = Math.min(rowHeight * 0.7f, boxWidth * 0.62f);
 
         // The stages of this playthrough on the chart (bosses sit between them, off the chart).
         int[] stages = new int[GameState.MAX_ROUTE];
@@ -281,62 +412,132 @@ public class BottomScreenView extends View {
                 stages[pathCount++] = id;
             }
         }
+        int last = pathCount > 0 ? stages[pathCount - 1] : 0;
 
-        // Edges, dim first, then the route taken on top.
-        stroke.setStrokeWidth(2 * dp);
-        stroke.setColor(0x40FFFFFF);
+        // Lattice, then the route taken on top.
         for (int level = 0; level + 1 < StoryRoute.LEVELS; level++) {
             for (int c = 0; c < StoryRoute.COLUMNS; c++) {
                 if (StoryRoute.GRID[level][c] == 0) continue;
                 for (int next = c - 1; next <= c + 1; next++) {
                     if (next < 0 || next >= StoryRoute.COLUMNS || StoryRoute.GRID[level + 1][next] == 0) continue;
-                    canvas.drawLine(nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
-                        nodeX(level + 1, columnWidth, pad), nodeY(next, rowHeight, chartTop), stroke);
+                    drawRouteLine(canvas, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
+                        nodeX(level + 1, columnWidth, pad), nodeY(next, rowHeight, chartTop), false);
                 }
             }
         }
-        stroke.setStrokeWidth(5 * dp);
-        stroke.setColor(COLOR_ACCENT);
+        // Final stages to their endings.
+        for (int c = 0; c < StoryRoute.COLUMNS; c++) {
+            for (int e = 0; e < 2; e++) {
+                drawRouteLine(canvas, nodeX(StoryRoute.LEVELS - 1, columnWidth, pad), nodeY(c, rowHeight, chartTop),
+                    nodeX(StoryRoute.LEVELS, columnWidth, pad), endingY(c * 2 + e, rowHeight, chartTop), false);
+            }
+        }
         for (int i = 1; i < pathCount; i++) {
             int from = stages[i - 1];
             int to = stages[i];
             if (!StoryRoute.onChart(from) || !StoryRoute.onChart(to)) continue;
-            canvas.drawLine(nodeX(StoryRoute.level(from), columnWidth, pad), nodeY(StoryRoute.column(from), rowHeight, chartTop),
-                nodeX(StoryRoute.level(to), columnWidth, pad), nodeY(StoryRoute.column(to), rowHeight, chartTop), stroke);
+            drawRouteLine(canvas, nodeX(StoryRoute.level(from), columnWidth, pad), nodeY(StoryRoute.column(from), rowHeight, chartTop),
+                nodeX(StoryRoute.level(to), columnWidth, pad), nodeY(StoryRoute.column(to), rowHeight, chartTop), true);
         }
 
-        // Stage boxes.
-        int last = pathCount > 0 ? stages[pathCount - 1] : 0;
+        // Where each of the current stage's missions leads.
+        int[] nextStage = new int[3];
+        for (int m = 0; m < 3; m++) {
+            nextStage[m] = StoryRoute.onChart(last) ? state.routeNext[m] : GameState.ROUTE_NONE;
+        }
+
+        Bitmap[] icons = StoryRoute.onChart(last) ? art.missionIcons(last) : null;
+
+        // Stage tiles.
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.nanoTime() / 1e9 * Math.PI * 2);
         for (int level = 0; level < StoryRoute.LEVELS; level++) {
             for (int c = 0; c < StoryRoute.COLUMNS; c++) {
                 int id = StoryRoute.GRID[level][c];
                 if (id == 0) continue;
-                drawStageBox(canvas, id, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
-                    boxWidth, boxHeight, contains(stages, pathCount, id), id == last, pulse);
+                boolean option = false, iconed = false;
+                for (int m = 0; m < 3; m++) {
+                    if (id != nextStage[m]) continue;
+                    option = true;
+                    iconed |= icons != null && icons[m] != null;
+                }
+                drawStageTile(canvas, id, level * 5 + c, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
+                    boxWidth, boxHeight, contains(stages, pathCount, id) || option, id == last, pulse, !iconed);
             }
         }
-        drawStageBox(canvas, StoryRoute.LAST_STORY, nodeX(StoryRoute.LEVELS, columnWidth, pad),
-            nodeY(2, rowHeight, chartTop), boxWidth, boxHeight,
-            contains(stages, pathCount, StoryRoute.LAST_STORY), last == StoryRoute.LAST_STORY, pulse);
 
-        // Header
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(18 * dp);
-        if (pathCount == 0) {
-            text.setColor(COLOR_TEXT_DIM);
-            canvas.drawText("No story in progress", pad, top + 30 * dp, text);
-        } else {
-            text.setColor(COLOR_TEXT_DIM);
-            canvas.drawText("Now", pad, top + 30 * dp, text);
-            text.setColor(COLOR_TEXT);
-            String now = StoryRoute.isBoss(current) ? StoryRoute.name(last) + "  ·  boss" : StoryRoute.name(last);
-            canvas.drawText(now, pad + 52 * dp, top + 30 * dp, text);
-            text.setTextAlign(Paint.Align.RIGHT);
-            text.setColor(COLOR_TEXT_DIM);
-            int level = Math.min(StoryRoute.level(last) + 1, StoryRoute.LEVELS);
-            canvas.drawText("Stage " + level + " of " + StoryRoute.LEVELS, getWidth() - pad, top + 30 * dp, text);
+        // The endings, as round stones; the last story sits over them once it's reached.
+        Bitmap[] endings = art.endingStones;
+        float stone = Math.min(rowHeight * 0.42f, columnWidth * 0.36f);
+        for (int e = 0; e < StoryRoute.COLUMNS * 2; e++) {
+            float x = nodeX(StoryRoute.LEVELS, columnWidth, pad), y = endingY(e, rowHeight, chartTop);
+            if (endings != null) {
+                drawBitmap(canvas, endings[e % endings.length], x - stone / 2, y - stone / 2, x + stone / 2, y + stone / 2, null);
+            } else {
+                fill.setColor(COLOR_PANEL);
+                canvas.drawCircle(x, y, stone / 2, fill);
+            }
         }
+        if (contains(stages, pathCount, StoryRoute.LAST_STORY)) {
+            drawStageTile(canvas, StoryRoute.LAST_STORY, 0, nodeX(StoryRoute.LEVELS, columnWidth, pad),
+                nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, last == StoryRoute.LAST_STORY, pulse, true);
+        }
+
+        // Mission icons on the stages they lead to, as the pause menu shows them.
+        if (icons != null) {
+            float iconSize = Math.min(boxHeight * 1.15f, boxWidth * 0.9f);
+            for (int m = 0; m < 3; m++) {
+                int target = nextStage[m];
+                if (icons[m] == null || !StoryRoute.onChart(target)) continue;
+                float x = nodeX(StoryRoute.level(target), columnWidth, pad);
+                float y = nodeY(StoryRoute.column(target), rowHeight, chartTop);
+                drawFitted(canvas, icons[m], x, y - boxHeight * 0.08f, iconSize, iconSize);
+                drawTileName(canvas, target, x, y, boxWidth, boxHeight, true, true);
+            }
+        }
+
+        drawRouteHeader(canvas, top, headerHeight, pad, pathCount, current, last);
+    }
+
+    private void drawRouteHeader(Canvas canvas, float top, float headerHeight, float pad, int pathCount, int current, int last) {
+        Bitmap title = art.storyRouteTitle;
+        float x = pad;
+        if (title != null) {
+            x += drawFitted(canvas, title, pad + headerHeight * 0.85f, top + headerHeight / 2 + 2 * dp,
+                headerHeight * 1.7f, headerHeight * 0.9f) / 2 + headerHeight * 0.85f + 12 * dp;
+        }
+        float right = getWidth() - pad;
+        float textHeight = 24 * dp;
+        if (pathCount == 0) {
+            drawText(canvas, "No story in progress", right, top + (headerHeight - textHeight) / 2, textHeight,
+                GameFont.Align.RIGHT, COLOR_TEXT_DIM);
+            return;
+        }
+
+        int level = Math.min(StoryRoute.level(last) + 1, StoryRoute.LEVELS);
+        String progress = last == StoryRoute.LAST_STORY ? "Last story" : "Stage " + level + " of " + StoryRoute.LEVELS;
+        if (StoryRoute.isBoss(current)) progress = "Boss - " + progress;
+        drawText(canvas, progress, right, top + headerHeight / 2 + 4 * dp, 20 * dp, GameFont.Align.RIGHT, COLOR_TEXT_DIM);
+
+        Bitmap plate = art.stageTitle(last);
+        float plateTop = top + 6 * dp, plateHeight = headerHeight / 2 - 4 * dp;
+        if (plate != null) {
+            float h = Math.min(plateHeight * 0.8f, (right - x) * 0.9f * plate.getHeight() / plate.getWidth());
+            float w = plate.getWidth() * h / plate.getHeight();
+            float plateY = plateTop + (plateHeight - h) / 2;
+            drawBitmap(canvas, plate, right - w, plateY, right, plateY + h, null);
+        } else {
+            drawText(canvas, StoryRoute.name(last).toUpperCase(Locale.US), right, plateTop, plateHeight,
+                GameFont.Align.RIGHT, COLOR_TEXT);
+        }
+    }
+
+    private void drawRouteLine(Canvas canvas, float x0, float y0, float x1, float y1, boolean taken) {
+        stroke.setColor(taken ? 0xFF000000 : 0x90000000);
+        stroke.setStrokeWidth((taken ? 11 : 6) * dp);
+        canvas.drawLine(x0, y0, x1, y1, stroke);
+        stroke.setColor(taken ? COLOR_ROUTE_BLUE : 0x80A8A8B4);
+        stroke.setStrokeWidth((taken ? 6 : 2.5f) * dp);
+        canvas.drawLine(x0, y0, x1, y1, stroke);
     }
 
     private static boolean contains(int[] values, int count, int value) {
@@ -354,73 +555,93 @@ public class BottomScreenView extends View {
         return chartTop + rowHeight * (column + 0.5f);
     }
 
-    private void drawStageBox(Canvas canvas, int id, float x, float y, float width, float height,
-                              boolean visited, boolean current, float pulse) {
-        rect.set(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
-        float corner = 8 * dp;
-        fill.setColor(visited ? 0xFF5A0F1C : COLOR_PANEL);
-        canvas.drawRoundRect(rect, corner, corner, fill);
-        stroke.setStrokeWidth(current ? 3 * dp : 1.5f * dp);
-        stroke.setColor(current ? blend(COLOR_ACCENT, 0xFFFFFFFF, pulse) : visited ? COLOR_ACCENT : 0x40FFFFFF);
-        canvas.drawRoundRect(rect, corner, corner, stroke);
+    private static float endingY(int ending, float rowHeight, float chartTop) {
+        return chartTop + rowHeight * StoryRoute.COLUMNS * (ending + 0.5f) / (StoryRoute.COLUMNS * 2);
+    }
 
-        String name = StoryRoute.name(id);
-        int space = name.indexOf(' ');
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(Math.min(12 * dp, width / 7.5f));
-        text.setColor(visited || current ? COLOR_TEXT : COLOR_TEXT_DIM);
-        if (space > 0) {
-            canvas.drawText(name.substring(0, space), x, y - 2 * dp, text);
-            canvas.drawText(name.substring(space + 1), x, y + text.getTextSize(), text);
+    private void drawStageTile(Canvas canvas, int id, int variant, float x, float y, float width, float height,
+                               boolean lit, boolean current, float pulse, boolean showName) {
+        float left = x - width / 2, top = y - height / 2, right = x + width / 2, bottom = y + height / 2;
+        Bitmap[] stones = art.stoneTiles;
+        Bitmap blue = art.blueTile;
+        if (stones != null && blue != null) {
+            if (current) {
+                float grow = 2 * dp + 3 * dp * pulse;
+                drawBitmap(canvas, blue, left - grow, top - grow, right + grow, bottom + grow, null);
+            } else {
+                drawBitmap(canvas, stones[variant % stones.length], left, top, right, bottom, lit ? null : dimFilter);
+            }
         } else {
-            canvas.drawText(name, x, y + text.getTextSize() / 2.5f, text);
+            rect.set(left, top, right, bottom);
+            fill.setColor(current ? 0xFF1E4F86 : lit ? 0xFF6E6E78 : COLOR_PANEL);
+            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, fill);
+        }
+        if (showName) drawTileName(canvas, id, x, y, width, height, lit || current, false);
+    }
+
+    /** The stage's name inside its tile; along the bottom edge when an icon covers the tile. */
+    private void drawTileName(Canvas canvas, int id, float x, float y, float width, float height, boolean lit, boolean underIcon) {
+        String name = StoryRoute.name(id);
+        float textHeight = Math.min(height * 0.3f, 18 * dp);
+        int color = lit ? COLOR_TEXT : COLOR_TEXT_DIM;
+        int space = name.indexOf(' ');
+        boolean twoLines = space > 0 && measureText(name, textHeight) > width * 0.88f;
+        if (underIcon) {
+            float h = Math.min(textHeight, textHeight * width * 0.95f / Math.max(1f, measureText(name, textHeight)));
+            drawText(canvas, name, x, y + height / 2 - h * 0.9f, h, GameFont.Align.CENTER, color);
+        } else if (twoLines) {
+            drawText(canvas, name.substring(0, space), x, y - textHeight, textHeight, GameFont.Align.CENTER, color);
+            drawText(canvas, name.substring(space + 1), x, y, textHeight, GameFont.Align.CENTER, color);
+        } else {
+            float h = Math.min(textHeight, textHeight * width * 0.9f / Math.max(1f, measureText(name, textHeight)));
+            drawText(canvas, name, x, y - h / 2, h, GameFont.Align.CENTER, color);
         }
     }
 
-    private static int blend(int a, int b, float t) {
-        int ra = (a >> 16) & 0xFF, ga = (a >> 8) & 0xFF, ba = a & 0xFF;
-        int rb = (b >> 16) & 0xFF, gb = (b >> 8) & 0xFF, bb = b & 0xFF;
-        return 0xFF000000 | ((int) (ra + (rb - ra) * t) << 16) | ((int) (ga + (gb - ga) * t) << 8) | (int) (ba + (bb - ba) * t);
-    }
+    // ---- Status ----
 
     private void drawStatus(Canvas canvas, float top, long now) {
-        float x = 24 * dp;
-        float y = top + 48 * dp;
-        float line = 34 * dp;
-
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(20 * dp);
+        float x = 28 * dp;
+        float y = top + 26 * dp;
+        float line = 36 * dp;
+        float textHeight = 24 * dp;
 
         if (!stateReady || state.frame == 0) {
-            text.setColor(COLOR_TEXT_DIM);
-            canvas.drawText("Waiting for the game…", x, y, text);
+            drawText(canvas, "Waiting for the game...", x, y, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
             return;
         }
 
         boolean stalled = now - lastFrameChangeNanos > 500_000_000L;
         String scene = state.loading ? "Loading" : state.inMainMenu ? "Menus" : "In game";
 
-        drawRow(canvas, x, y, "Game frame", String.valueOf(state.frame) + (stalled ? "  (paused)" : ""));
-        drawRow(canvas, x, y + line, "Game FPS", state.deltaTime > 0
+        drawRow(canvas, x, y, textHeight, "Game frame", state.frame + (stalled ? "  (paused)" : ""));
+        drawRow(canvas, x, y + line, textHeight, "Game FPS", state.deltaTime > 0
             ? String.format(Locale.US, "%.1f", 1f / state.deltaTime) : "-");
-        drawRow(canvas, x, y + line * 2, "Scene", scene + "  (mode " + state.gameMode + ")");
-        drawRow(canvas, x, y + line * 3, "Player", state.playerValid
+        drawRow(canvas, x, y + line * 2, textHeight, "Scene", scene + "  (mode " + state.gameMode + ")");
+        drawRow(canvas, x, y + line * 3, textHeight, "Player", state.playerValid
             ? String.format(Locale.US, "%.1f, %.1f, %.1f", state.playerX, state.playerY, state.playerZ)
             : "-");
-        drawRow(canvas, x, y + line * 4, "Camera", state.cameraValid
-            ? String.format(Locale.US, "%.0f°", Math.toDegrees(Math.atan2(state.cameraForwardX, state.cameraForwardZ))) : "-");
-        drawRow(canvas, x, y + line * 5, "Enemies", String.valueOf(state.enemyCount));
+        drawRow(canvas, x, y + line * 4, textHeight, "Camera", state.cameraValid
+            ? String.format(Locale.US, "%.0f deg", Math.toDegrees(Math.atan2(state.cameraForwardX, state.cameraForwardZ))) : "-");
+        drawRow(canvas, x, y + line * 5, textHeight, "Enemies", String.valueOf(state.enemyCount));
         StringBuilder route = new StringBuilder();
         for (int i = 0; i < state.routeCount; i++) {
             route.append(i == 0 ? "" : " > ").append(state.route[i]);
         }
-        drawRow(canvas, x, y + line * 6, "Route", state.routeCount > 0 ? route.toString() : "-");
+        drawRow(canvas, x, y + line * 6, textHeight, "Route", state.routeCount > 0 ? route.toString() : "-");
+        StringBuilder next = new StringBuilder();
+        String[] labels = { "Dark ", "Neutral ", "Hero " };
+        for (int m = 0; m < 3; m++) {
+            int target = state.routeNext[m];
+            if (target == GameState.ROUTE_NONE) continue;
+            if (next.length() > 0) next.append("  ");
+            next.append(labels[m]).append(target == GameState.ROUTE_ENDING ? "ending" : String.valueOf(target));
+        }
+        drawRow(canvas, x, y + line * 7, textHeight, "Next", next.length() > 0 ? next.toString() : "-");
     }
 
-    private void drawRow(Canvas canvas, float x, float y, String label, String value) {
-        text.setColor(COLOR_TEXT_DIM);
-        canvas.drawText(label, x, y, text);
-        text.setColor(COLOR_TEXT);
-        canvas.drawText(value, x + 180 * dp, y, text);
+    private void drawRow(Canvas canvas, float x, float y, float height, String label, String value) {
+        drawText(canvas, label, x, y, height, GameFont.Align.LEFT, COLOR_TEXT_DIM);
+        drawText(canvas, value, x + 190 * dp, y, height, GameFont.Align.LEFT, COLOR_TEXT);
     }
 }

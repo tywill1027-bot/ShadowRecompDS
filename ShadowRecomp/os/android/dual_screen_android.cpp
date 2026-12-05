@@ -28,7 +28,8 @@ namespace
         SLOT_CAMERA_RIGHT_Z,
         SLOT_ROUTE_COUNT,
         SLOT_ROUTE,                                  // MAX_ROUTE stage IDs
-        SLOT_ENEMY_COUNT = SLOT_ROUTE + MAX_ROUTE,
+        SLOT_ROUTE_NEXT = SLOT_ROUTE + MAX_ROUTE,     // dark, neutral, hero
+        SLOT_ENEMY_COUNT = SLOT_ROUTE_NEXT + 3,
         SLOT_ENEMIES,                                // MAX_ENEMIES x (x, y, z, kind)
         SLOT_COUNT = SLOT_ENEMIES + MAX_ENEMIES * 4,
     };
@@ -77,6 +78,9 @@ Java_io_github_shadowrecompds_GameState_nativeRead(JNIEnv* env, jclass, jfloatAr
     values[SLOT_ROUTE_COUNT] = float(routeCount);
     for (uint32_t i = 0; i < MAX_ROUTE; i++)
         values[SLOT_ROUTE + i] = i < routeCount ? float(state.route[i]) : 0.0f;
+
+    for (uint32_t i = 0; i < 3; i++)
+        values[SLOT_ROUTE_NEXT + i] = float(state.routeNext[i]);
 
     uint32_t enemyCount = state.enemyCount < MAX_ENEMIES ? state.enemyCount : MAX_ENEMIES;
     values[SLOT_ENEMY_COUNT] = float(enemyCount);
