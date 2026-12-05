@@ -849,6 +849,33 @@ static std::filesystem::path GetPipelineCachePath()
 	return GetCachePath() / "pipeline_cache.bin";
 }
 
+#ifdef __ANDROID__
+// The driver's compiled pipelines, kept by plume (see android/patches/plume-pipeline-cache.patch).
+// Without it Turnip recompiles every pipeline at each launch, pinning every core for seconds.
+extern "C" size_t plume_vulkan_save_pipeline_cache();
+
+static std::filesystem::path GetDriverPipelineCachePath()
+{
+	return GetCachePath() / "vk_pipeline_cache.bin";
+}
+
+static void EnableDriverPipelineCache()
+{
+	auto path = GetDriverPipelineCachePath();
+	std::error_code ec;
+	std::filesystem::create_directories(path.parent_path(), ec);
+	auto size = std::filesystem::file_size(path, ec);
+	LOGFN("PipelineCache: Driver cache {} ({} bytes)", path.string(), ec ? 0 : size);
+	setenv("PLUME_VK_PIPELINE_CACHE", path.string().c_str(), 1);
+}
+
+static void SaveDriverPipelineCache()
+{
+	if (size_t size = plume_vulkan_save_pipeline_cache())
+		LOGFN("PipelineCache: Saved driver cache ({} bytes)", size);
+}
+#endif
+
 static void RecordPipelineState(const PipelineState& pipelineState)
 {
 	PipelineCacheEntry entry;
@@ -1199,6 +1226,10 @@ static void PrecompileStaticPipelines(const std::function<void(float)>& progress
 
 	auto totalElapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - totalStart).count();
 	LOGFN("PipelineCache: Static precompiled {} pipelines ({} deferred) in {:.2f} ms", jobs.size(), deferred, totalElapsed);
+
+#ifdef __ANDROID__
+	SaveDriverPipelineCache();
+#endif
 }
 
 
@@ -2549,6 +2580,10 @@ bool Video::CreateHostDevice(const char* sdlVideoDriver, bool graphicsApiRetry)
 	interfaceFunctions.push_back(g_vulkan ? CreateD3D12Interface : CreateVulkanInterface);
 #else
 	interfaceFunctions.push_back(CreateVulkanInterface);
+#endif
+
+#ifdef __ANDROID__
+	EnableDriverPipelineCache();
 #endif
 
 	for (size_t i = 0; i < interfaceFunctions.size(); i++)
@@ -6578,6 +6613,9 @@ void Video::Shutdown()
 		return;
 
 	SavePipelineCache();
+#ifdef __ANDROID__
+	SaveDriverPipelineCache();
+#endif
 
 	if (!s_dumpPipelineCacheHeader)
 		return;
@@ -6626,6 +6664,15 @@ public:
 		{
 			Video::Shutdown();
 		}
+#ifdef __ANDROID__
+		// Android rarely lets an app quit cleanly: it's backgrounded, then killed. Save the
+		// caches whenever it leaves the screen so the next launch can skip compiling.
+		else if (event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
+		{
+			SavePipelineCache();
+			SaveDriverPipelineCache();
+		}
+#endif
 		return false;
 	}
 };

@@ -1,0 +1,150 @@
+diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
+index db6cb34..a56dd71 100644
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -14,6 +14,106 @@
+ #include <cmath>
+ #include <climits>
+ #include <unordered_map>
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <string>
++#include <vector>
++
++namespace plume {
++    // A VkPipelineCache kept on disk between runs, so drivers that don't cache compiled
++    // pipelines themselves (e.g. Turnip on Android) don't recompile every one at each launch.
++    // Enabled by setting PLUME_VK_PIPELINE_CACHE to the file path before creating the device.
++    static std::mutex g_pipelineCacheMutex;
++    static VkPipelineCache g_pipelineCache = VK_NULL_HANDLE;
++    static VkDevice g_pipelineCacheDevice = VK_NULL_HANDLE;
++    static std::string g_pipelineCachePath;
++    static size_t g_pipelineCacheSavedSize = 0; // what's on disk; the cache only ever grows
++
++    static void createPersistentPipelineCache(VkDevice device) {
++        const char *path = getenv("PLUME_VK_PIPELINE_CACHE");
++        if (path == nullptr || path[0] == 0) {
++            return;
++        }
++
++        std::vector<char> data;
++        if (FILE *file = fopen(path, "rb")) {
++            fseek(file, 0, SEEK_END);
++            long size = ftell(file);
++            fseek(file, 0, SEEK_SET);
++            if (size > 0) {
++                data.resize(size_t(size));
++                if (fread(data.data(), 1, data.size(), file) != data.size()) {
++                    data.clear();
++                }
++            }
++            fclose(file);
++        }
++
++        VkPipelineCacheCreateInfo cacheInfo = {};
++        cacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
++        cacheInfo.initialDataSize = data.size();
++        cacheInfo.pInitialData = data.empty() ? nullptr : data.data();
++
++        // The driver ignores data from another driver or GPU, but reject anything it can't parse.
++        VkPipelineCache cache = VK_NULL_HANDLE;
++        if (vkCreatePipelineCache(device, &cacheInfo, nullptr, &cache) != VK_SUCCESS) {
++            cacheInfo.initialDataSize = 0;
++            cacheInfo.pInitialData = nullptr;
++            if (vkCreatePipelineCache(device, &cacheInfo, nullptr, &cache) != VK_SUCCESS) {
++                return;
++            }
++        }
++
++        std::lock_guard lock(g_pipelineCacheMutex);
++        g_pipelineCache = cache;
++        g_pipelineCacheDevice = device;
++        g_pipelineCachePath = path;
++        g_pipelineCacheSavedSize = cacheInfo.initialDataSize;
++    }
++}
++
++// Writes the pipeline cache to its file (through a temporary file, so a kill mid-write can't
++// leave a truncated cache) and returns the bytes written: 0 when caching is off, nothing was
++// added since the last save, or the write failed. Safe to call from any thread.
++extern "C" size_t plume_vulkan_save_pipeline_cache() {
++    using namespace plume;
++    std::lock_guard lock(g_pipelineCacheMutex);
++    if (g_pipelineCache == VK_NULL_HANDLE) {
++        return 0;
++    }
++
++    size_t size = 0;
++    if (vkGetPipelineCacheData(g_pipelineCacheDevice, g_pipelineCache, &size, nullptr) != VK_SUCCESS || size == 0) {
++        return 0;
++    }
++
++    // Nothing new since the last save.
++    if (size == g_pipelineCacheSavedSize) {
++        return 0;
++    }
++
++    std::vector<char> data(size);
++    if (vkGetPipelineCacheData(g_pipelineCacheDevice, g_pipelineCache, &size, data.data()) != VK_SUCCESS) {
++        return 0;
++    }
++
++    std::string tempPath = g_pipelineCachePath + ".tmp";
++    FILE *file = fopen(tempPath.c_str(), "wb");
++    if (file == nullptr) {
++        return 0;
++    }
++
++    bool written = fwrite(data.data(), 1, size, file) == size;
++    written = (fclose(file) == 0) && written;
++    if (written && rename(tempPath.c_str(), g_pipelineCachePath.c_str()) == 0) {
++        g_pipelineCacheSavedSize = size;
++        return size;
++    }
++
++    remove(tempPath.c_str());
++    return 0;
++}
+ 
+ #if DLSS_ENABLED
+ #   include "render/plume_dlss.h"
+@@ -1396,7 +1496,7 @@ namespace plume {
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.stage = stageInfo;
+ 
+-        VkResult res = vkCreateComputePipelines(device->vk, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &vk);
++        VkResult res = vkCreateComputePipelines(device->vk, g_pipelineCache, 1, &pipelineInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateComputePipelines failed with error code 0x%X.\n", res);
+             return;
+@@ -1655,7 +1755,7 @@ namespace plume {
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.renderPass = renderPass;
+ 
+-        VkResult res = vkCreateGraphicsPipelines(device->vk, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &vk);
++        VkResult res = vkCreateGraphicsPipelines(device->vk, g_pipelineCache, 1, &pipelineInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateGraphicsPipelines failed with error code 0x%X.\n", res);
+             return;
+@@ -4193,9 +4293,20 @@ namespace plume {
+         if (!nullDescriptorSupported) {
+             nullBuffer = createBuffer(RenderBufferDesc::DefaultBuffer(16, RenderBufferFlag::VERTEX));
+         }
++
++        createPersistentPipelineCache(vk);
+     }
+ 
+     VulkanDevice::~VulkanDevice() {
++        plume_vulkan_save_pipeline_cache();
++        {
++            std::lock_guard lock(g_pipelineCacheMutex);
++            if (g_pipelineCache != VK_NULL_HANDLE) {
++                vkDestroyPipelineCache(vk, g_pipelineCache, nullptr);
++                g_pipelineCache = VK_NULL_HANDLE;
++                g_pipelineCacheDevice = VK_NULL_HANDLE;
++            }
++        }
+         release();
+     }
+ 
