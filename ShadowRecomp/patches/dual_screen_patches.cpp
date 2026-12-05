@@ -56,8 +56,9 @@ namespace
     constexpr uint32_t STAGE_MISSION_STRIDE = 12;
     constexpr uint32_t STAGE_INDEX_ENDING = 0xFFFFFFFE;
 
-    // The game's screens (static at 0x537750) keep their view matrix at + 0x3C, an RwMatrix
-    // (right, up, at, pos rows) mapping world space to camera space (-z forward, +x screen right).
+    // The game's screens (static at 0x537750) keep their view matrix at + 0x3C: a row-major
+    // 4x4 mapping world space to camera space (rotation rows, translation in the 4th column;
+    // -z forward, +x screen right).
     // + 0x08 / + 0x0C are the begin / end of a vector of shared_ptr<Screen> (8 bytes each); the
     // in-game camera is the screen indexed by 0x541A4C (see the enemy HP bar's projection, sub_2D5D0).
     constexpr uint32_t SCREEN_MANAGER = 0x537750;
@@ -176,11 +177,11 @@ namespace
         if (!IsGuestPointer(screen))
             return;
 
-        // World-space directions of the camera's axes are the matrix columns; camera space
+        // World-space directions of the camera's axes are the rotation's rows; camera space
         // looks down -z.
         auto* m = (const float*)g_memory.Translate(screen + SCREEN_VIEW_MATRIX);
-        float forwardX = -m[2], forwardZ = -m[10];
-        float rightX = m[0], rightZ = m[8];
+        float forwardX = -m[8], forwardZ = -m[10];
+        float rightX = m[0], rightZ = m[2];
         float forwardLength = std::sqrt(forwardX * forwardX + forwardZ * forwardZ);
         float rightLength = std::sqrt(rightX * rightX + rightZ * rightZ);
         if (!std::isfinite(forwardLength) || !std::isfinite(rightLength) || forwardLength < 1e-3f || rightLength < 1e-3f)
