@@ -495,8 +495,9 @@ public class BottomScreenView extends View {
                     option = true;
                     iconed |= icons != null && icons[m] != null;
                 }
+                boolean visited = contains(stages, pathCount, id);
                 drawStageTile(canvas, id, level * 5 + c, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
-                    boxWidth, boxHeight, contains(stages, pathCount, id) || option, id == last, pulse, !iconed);
+                    boxWidth, boxHeight, visited || option, visited, id == last, pulse, !iconed);
             }
         }
 
@@ -514,7 +515,7 @@ public class BottomScreenView extends View {
         }
         if (contains(stages, pathCount, StoryRoute.LAST_STORY)) {
             drawStageTile(canvas, StoryRoute.LAST_STORY, 0, nodeX(StoryRoute.LEVELS, columnWidth, pad),
-                nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, last == StoryRoute.LAST_STORY, pulse, true);
+                nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, true, last == StoryRoute.LAST_STORY, pulse, true);
         }
 
         // Mission icons on the stages they lead to, as the pause menu shows them.
@@ -522,7 +523,17 @@ public class BottomScreenView extends View {
             float iconSize = Math.min(boxHeight * 1.15f, boxWidth * 0.9f);
             for (int m = 0; m < 3; m++) {
                 int target = nextStage[m];
-                if (icons[m] == null || !StoryRoute.onChart(target)) continue;
+                if (icons[m] == null) continue;
+                if (target == GameState.ROUTE_ENDING && StoryRoute.level(last) == StoryRoute.LEVELS - 1) {
+                    // A final stage's missions end the story: each final stage has a dark and a
+                    // hero mission, shown on its upper and lower ending stone.
+                    int ending = StoryRoute.column(last) * 2 + (m == GameState.MISSION_HERO ? 1 : 0);
+                    float endingIcon = Math.min(rowHeight * 0.5f, columnWidth * 0.5f); // stones sit half a row apart
+                    drawFitted(canvas, icons[m], nodeX(StoryRoute.LEVELS, columnWidth, pad),
+                        endingY(ending, rowHeight, chartTop), endingIcon, endingIcon);
+                    continue;
+                }
+                if (!StoryRoute.onChart(target)) continue;
                 float x = nodeX(StoryRoute.level(target), columnWidth, pad);
                 float y = nodeY(StoryRoute.column(target), rowHeight, chartTop);
                 drawFitted(canvas, icons[m], x, y - boxHeight * 0.08f, iconSize, iconSize);
@@ -595,23 +606,24 @@ public class BottomScreenView extends View {
     }
 
     private void drawStageTile(Canvas canvas, int id, int variant, float x, float y, float width, float height,
-                               boolean lit, boolean current, float pulse, boolean showName) {
+                               boolean lit, boolean visited, boolean current, float pulse, boolean showName) {
         float left = x - width / 2, top = y - height / 2, right = x + width / 2, bottom = y + height / 2;
         Bitmap[] stones = art.stoneTiles;
         Bitmap blue = art.blueTile;
         if (stones != null && blue != null) {
-            if (current) {
-                float grow = 2 * dp + 3 * dp * pulse;
+            if (current || visited) {
+                // Stages played turn blue, as on the game's own chart; the current one pulses.
+                float grow = current ? 2 * dp + 3 * dp * pulse : 0;
                 drawBitmap(canvas, blue, left - grow, top - grow, right + grow, bottom + grow, null);
             } else {
                 drawBitmap(canvas, stones[variant % stones.length], left, top, right, bottom, lit ? null : dimFilter);
             }
         } else {
             rect.set(left, top, right, bottom);
-            fill.setColor(current ? 0xFF1E4F86 : lit ? 0xFF6E6E78 : COLOR_PANEL);
+            fill.setColor(current || visited ? 0xFF1E4F86 : lit ? 0xFF6E6E78 : COLOR_PANEL);
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, fill);
         }
-        if (showName) drawTileName(canvas, id, x, y, width, height, lit || current, false);
+        if (showName) drawTileName(canvas, id, x, y, width, height, lit || visited || current, false);
     }
 
     /** The stage's name inside its tile; along the bottom edge when an icon covers the tile. */
