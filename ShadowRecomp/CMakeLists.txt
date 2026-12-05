@@ -199,6 +199,7 @@ set(SHADOW_RECOMP_PATCHES_CXX_SOURCES
     "patches/gravity_patches.cpp"
     "patches/limit_break_patches.cpp"
     "patches/code_patches.cpp"
+    "patches/dual_screen_patches.cpp"
 )
 
 

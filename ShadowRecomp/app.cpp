@@ -15,8 +15,7 @@
 #include <patches/multiplayer_mod_patches.h>
 #include <misc/rich_presence/shadow_rpc.h>
 #ifdef __ANDROID__
-#include <os/android/dual_screen_android.h>
-#include <patches/global.h>
+#include <patches/dual_screen_patches.h>
 #endif
 
 
@@ -77,26 +76,7 @@ X86_OVERRIDE_FUNC(sub_57630)
 	Video::EndGameThreadProfiler();
 
 #ifdef __ANDROID__
-	{
-		static uint32_t s_frame = 0;
-		os::android::dual_screen::State state{};
-		state.frame = ++s_frame;
-		state.gameMode = App::s_gamemode;
-		state.deltaTime = float(App::s_deltaTime);
-		state.time = App::s_time;
-		if (App::isInMainMenu())
-			state.flags |= os::android::dual_screen::STATE_IN_MAIN_MENU;
-		if (App::s_isLoading)
-			state.flags |= os::android::dual_screen::STATE_LOADING;
-		if (RwV3d* pos = GetPlayerPos(0))
-		{
-			state.flags |= os::android::dual_screen::STATE_PLAYER_VALID;
-			state.playerX = pos->x;
-			state.playerY = pos->y;
-			state.playerZ = pos->z;
-		}
-		os::android::dual_screen::Publish(state);
-	}
+	DualScreen_PublishFrame();
 #endif
 	//std::this_thread::sleep_for(std::chrono::milliseconds(16));
 

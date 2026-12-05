@@ -12,7 +12,25 @@ namespace os::android::dual_screen
         STATE_PLAYER_VALID = 1 << 0,
         STATE_IN_MAIN_MENU = 1 << 1,
         STATE_LOADING = 1 << 2,
+        STATE_CAMERA_VALID = 1 << 3,
     };
+
+    enum EnemyKind : uint32_t
+    {
+        ENEMY_OTHER = 0,
+        ENEMY_BLACK_ARMS = 1,
+        ENEMY_GUN = 2,
+        ENEMY_EGGMAN = 3,
+    };
+
+    struct Enemy
+    {
+        float x, y, z;
+        EnemyKind kind;
+    };
+
+    static constexpr uint32_t MAX_ROUTE = 16;
+    static constexpr uint32_t MAX_ENEMIES = 64;
 
     struct State
     {
@@ -22,6 +40,20 @@ namespace os::android::dual_screen
         float playerX, playerY, playerZ;
         float deltaTime;
         double time;
+
+        // The game camera's forward and screen-right directions, flattened onto the ground
+        // (world X/Z) and normalised.
+        float cameraForwardX, cameraForwardZ;
+        float cameraRightX, cameraRightZ;
+
+        // Stage IDs (100 Westopolis ... 604, 700; bosses are x10+) of the current story
+        // playthrough, oldest first, as the pause menu's story route shows it.
+        uint32_t routeCount;
+        int32_t route[MAX_ROUTE];
+
+        // Live enemies, nearest to the player first.
+        uint32_t enemyCount;
+        Enemy enemies[MAX_ENEMIES];
     };
 
     // Called from the game's main loop.
