@@ -52,6 +52,16 @@ public class BottomScreenView extends View {
 
     /** Redraws at most this often; more is wasted power on a 120 Hz panel. */
     private static final float MAX_REDRAW_RATE = 60f;
+    /** The status page is all text that needn't move smoothly: 10 redraws a second. */
+    private static final int STATUS_REDRAW_DIVISOR = 6;
+
+    // What doesn't change from frame to frame (backdrop, tab bar, radar dial, route chart) is
+    // drawn once into this bitmap and reused while its key stays the same; each frame then only
+    // draws the moving parts over it. Redrawing it all at 60 Hz kept the bottom screen's render
+    // thread at up to 60% of a core.
+    private Bitmap layer;
+    private Canvas layerCanvas;
+    private String layerKey;
 
     private int selectedTab = TAB_RADAR;
     private boolean attached;
@@ -66,6 +76,7 @@ public class BottomScreenView extends View {
             Display display = getDisplay();
             float rate = display != null ? display.getRefreshRate() : MAX_REDRAW_RATE;
             int divisor = Math.max(1, Math.round(rate / MAX_REDRAW_RATE));
+            if (selectedTab == TAB_STATUS) divisor *= STATUS_REDRAW_DIVISOR;
             if (++vsyncCount >= divisor) {
                 vsyncCount = 0;
                 invalidate();
@@ -143,21 +154,78 @@ public class BottomScreenView extends View {
         }
 
         float top = tabBarHeight();
+        int[] counts = selectedTab == TAB_RADAR ? countEnemies() : null;
+        String key = layerKey(counts);
+        Canvas still = beginLayer(key);
+        if (still != null) {
+            switch (selectedTab) {
+                case TAB_RADAR:
+                    drawBackground(still, art.radarBackground, 0x80000000);
+                    drawRadarDial(still, top, counts);
+                    break;
+                case TAB_ROUTE:
+                    drawBackground(still, art.routeBackground, 0x40000000);
+                    drawRoute(still, top, false);
+                    break;
+                default:
+                    drawBackground(still, art.statusBackground, 0xB0000000);
+                    break;
+            }
+            drawTabBar(still);
+        }
+        canvas.drawBitmap(layer, 0, 0, null);
+
         switch (selectedTab) {
             case TAB_RADAR:
-                drawBackground(canvas, art.radarBackground, 0x80000000);
-                drawRadar(canvas, top);
+                drawRadarMarks(canvas, top);
                 break;
             case TAB_ROUTE:
-                drawBackground(canvas, art.routeBackground, 0x40000000);
-                drawRoute(canvas, top);
+                drawRoute(canvas, top, true);
                 break;
             default:
-                drawBackground(canvas, art.statusBackground, 0xB0000000);
                 drawStatus(canvas, top, now);
                 break;
         }
-        drawTabBar(canvas);
+    }
+
+    /**
+     * Everything the still layer of the current tab depends on. Art arrives in the background,
+     * so whether each piece has loaded is part of the key.
+     */
+    private String layerKey(int[] counts) {
+        StringBuilder key = new StringBuilder();
+        key.append(selectedTab).append('|').append(getWidth()).append('x').append(getHeight())
+            .append('|').append(art.font != null).append(art.stoneTiles != null).append(art.blueTile != null)
+            .append(art.radarBackground != null).append(art.routeBackground != null).append(art.statusBackground != null)
+            .append(art.storyRouteTitle != null).append(art.endingStones != null);
+        if (selectedTab == TAB_RADAR) {
+            key.append('|').append(radarRange).append('|').append(state.playerValid);
+            for (int count : counts) key.append(',').append(count);
+        } else if (selectedTab == TAB_ROUTE) {
+            int last = 0;
+            key.append('|');
+            for (int i = 0; i < state.routeCount; i++) {
+                key.append(state.route[i]).append(',');
+                if (StoryRoute.onChart(state.route[i]) || state.route[i] == StoryRoute.LAST_STORY) last = state.route[i];
+            }
+            key.append('|').append(state.routeNext[0]).append(',').append(state.routeNext[1]).append(',').append(state.routeNext[2]);
+            key.append('|').append(art.stageTitle(last) != null);
+            key.append(StoryRoute.onChart(last) && art.missionIcons(last) != null);
+        }
+        return key.toString();
+    }
+
+    /** A cleared canvas for the still layer when it must be redrawn for this key, else null. */
+    private Canvas beginLayer(String key) {
+        if (layer == null || layer.getWidth() != getWidth() || layer.getHeight() != getHeight()) {
+            layer = Bitmap.createBitmap(Math.max(1, getWidth()), Math.max(1, getHeight()), Bitmap.Config.ARGB_8888);
+            layerCanvas = new Canvas(layer);
+            layerKey = null;
+        }
+        if (key.equals(layerKey)) return null;
+        layerKey = key;
+        layer.eraseColor(0);
+        return layerCanvas;
     }
 
     // ---- Shared drawing ----
@@ -262,11 +330,33 @@ public class BottomScreenView extends View {
         }
     }
 
-    private void drawRadar(Canvas canvas, float top) {
-        float footer = 44 * dp;
+    private static final float RADAR_FOOTER_DP = 44;
+
+    private float radarCenterY(float top) {
+        return top + (getHeight() - top - RADAR_FOOTER_DP * dp) / 2f + 6 * dp;
+    }
+
+    private float radarRadius(float top) {
+        return Math.min(getWidth(), getHeight() - top - RADAR_FOOTER_DP * dp) / 2f - 18 * dp;
+    }
+
+    /** Enemies by kind (GameState.ENEMY_*), for the legend. */
+    private int[] countEnemies() {
+        int[] counts = new int[4];
+        if (state.playerValid) {
+            for (int i = 0; i < state.enemyCount; i++) {
+                counts[Math.max(0, Math.min(3, (int) state.enemies[i * 4 + 3]))]++;
+            }
+        }
+        return counts;
+    }
+
+    /** The radar's still parts: dial, rim, range labels and the legend. */
+    private void drawRadarDial(Canvas canvas, float top, int[] counts) {
+        float footer = RADAR_FOOTER_DP * dp;
         float centerX = getWidth() / 2f;
-        float centerY = top + (getHeight() - top - footer) / 2f + 6 * dp;
-        float radius = Math.min(getWidth(), getHeight() - top - footer) / 2f - 18 * dp;
+        float centerY = radarCenterY(top);
+        float radius = radarRadius(top);
         float range = RADAR_RANGES[radarRange];
 
         fill.setColor(0xC00C0C10);
@@ -281,13 +371,6 @@ public class BottomScreenView extends View {
         canvas.drawLine(centerX - radius, centerY, centerX + radius, centerY, stroke);
         canvas.drawLine(centerX, centerY - radius, centerX, centerY + radius, stroke);
 
-        // Sweep
-        double sweep = (System.nanoTime() / 1e9) * Math.PI;
-        stroke.setColor(0x80C8102E);
-        stroke.setStrokeWidth(4 * dp);
-        canvas.drawLine(centerX, centerY, centerX + (float) Math.sin(sweep) * radius,
-            centerY - (float) Math.cos(sweep) * radius, stroke);
-
         drawRadarRim(canvas, centerX, centerY, radius);
 
         float labelHeight = 17 * dp;
@@ -296,7 +379,40 @@ public class BottomScreenView extends View {
                 centerY - radius * ring / 3f + 4 * dp, labelHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
         }
 
-        int[] counts = new int[4];
+        float textHeight = 22 * dp;
+        float textTop = getHeight() - footer + (footer - textHeight) / 2;
+        if (!state.playerValid) {
+            drawText(canvas, "No player in this scene", 16 * dp, textTop, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
+        } else {
+            float x = 16 * dp;
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_BLACK_ARMS, "Black Arms", counts[GameState.ENEMY_BLACK_ARMS]);
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_GUN, "GUN", counts[GameState.ENEMY_GUN]);
+            x = drawLegend(canvas, x, textTop, textHeight, COLOR_EGGMAN, "Eggman", counts[GameState.ENEMY_EGGMAN]);
+            if (counts[GameState.ENEMY_OTHER] > 0) {
+                drawLegend(canvas, x, textTop, textHeight, COLOR_OTHER_ENEMY, "Other", counts[GameState.ENEMY_OTHER]);
+            }
+        }
+        drawText(canvas, "Range " + Math.round(range), getWidth() - 16 * dp, top + 10 * dp,
+            textHeight, GameFont.Align.RIGHT, COLOR_TEXT);
+        drawText(canvas, "tap to change", getWidth() - 16 * dp, top + 12 * dp + textHeight,
+            17 * dp, GameFont.Align.RIGHT, COLOR_TEXT_DIM);
+    }
+
+    /** The radar's moving parts, over the dial: the sweep, the enemies and the player. */
+    private void drawRadarMarks(Canvas canvas, float top) {
+        float centerX = getWidth() / 2f;
+        float centerY = radarCenterY(top);
+        float radius = radarRadius(top);
+        float range = RADAR_RANGES[radarRange];
+
+        // Sweep, stopping short of the rim it used to pass under.
+        double sweep = (System.nanoTime() / 1e9) * Math.PI;
+        float sweepLength = radius - 7 * dp;
+        stroke.setColor(0x80C8102E);
+        stroke.setStrokeWidth(4 * dp);
+        canvas.drawLine(centerX, centerY, centerX + (float) Math.sin(sweep) * sweepLength,
+            centerY - (float) Math.cos(sweep) * sweepLength, stroke);
+
         if (state.playerValid) {
             // Heading-up: the camera looks towards the top of the radar. Without a camera,
             // world +Z is up.
@@ -311,7 +427,6 @@ public class BottomScreenView extends View {
                 float dy = state.enemies[i * 4 + 1] - state.playerY;
                 float dz = state.enemies[i * 4 + 2] - state.playerZ;
                 int kind = (int) state.enemies[i * 4 + 3];
-                counts[Math.max(0, Math.min(3, kind))]++;
 
                 float forward = dx * fx + dz * fz;
                 float right = dx * rx + dz * rz;
@@ -336,24 +451,6 @@ public class BottomScreenView extends View {
 
         // The player at the centre, facing up: a black arrow edged in Shadow's red.
         drawPlayerMark(canvas, centerX, centerY, 15 * dp);
-
-        float textHeight = 22 * dp;
-        float textTop = getHeight() - footer + (footer - textHeight) / 2;
-        if (!state.playerValid) {
-            drawText(canvas, "No player in this scene", 16 * dp, textTop, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
-        } else {
-            float x = 16 * dp;
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_BLACK_ARMS, "Black Arms", counts[GameState.ENEMY_BLACK_ARMS]);
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_GUN, "GUN", counts[GameState.ENEMY_GUN]);
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_EGGMAN, "Eggman", counts[GameState.ENEMY_EGGMAN]);
-            if (counts[GameState.ENEMY_OTHER] > 0) {
-                drawLegend(canvas, x, textTop, textHeight, COLOR_OTHER_ENEMY, "Other", counts[GameState.ENEMY_OTHER]);
-            }
-        }
-        drawText(canvas, "Range " + Math.round(range), getWidth() - 16 * dp, top + 10 * dp,
-            textHeight, GameFont.Align.RIGHT, COLOR_TEXT);
-        drawText(canvas, "tap to change", getWidth() - 16 * dp, top + 12 * dp + textHeight,
-            17 * dp, GameFont.Align.RIGHT, COLOR_TEXT_DIM);
     }
 
     /** The radar's rim: a band of the route screen's stone, edged in black. */
@@ -426,7 +523,11 @@ public class BottomScreenView extends View {
 
     // ---- Story route ----
 
-    private void drawRoute(Canvas canvas, float top) {
+    /**
+     * The route chart. The still pass draws it all with the current stage plain blue; the
+     * pulse pass draws just the current stage's pulsing tile over that.
+     */
+    private void drawRoute(Canvas canvas, float top, boolean pulseOnly) {
         float pad = 14 * dp;
         float headerHeight = 66 * dp;
         float chartTop = top + headerHeight;
@@ -448,6 +549,19 @@ public class BottomScreenView extends View {
             }
         }
         int last = pathCount > 0 ? stages[pathCount - 1] : 0;
+
+        if (pulseOnly) {
+            float pulse = 0.5f + 0.5f * (float) Math.sin(System.nanoTime() / 1e9 * Math.PI * 2);
+            if (last == StoryRoute.LAST_STORY) {
+                drawStageTile(canvas, last, 0, nodeX(StoryRoute.LEVELS, columnWidth, pad),
+                    nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, true, true, pulse, true);
+            } else if (StoryRoute.onChart(last)) {
+                int level = StoryRoute.level(last), c = StoryRoute.column(last);
+                drawStageTile(canvas, last, level * 5 + c, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
+                    boxWidth, boxHeight, true, true, true, pulse, true);
+            }
+            return;
+        }
 
         // Lattice, then the route taken on top.
         for (int level = 0; level + 1 < StoryRoute.LEVELS; level++) {
@@ -483,8 +597,7 @@ public class BottomScreenView extends View {
 
         Bitmap[] icons = StoryRoute.onChart(last) ? art.missionIcons(last) : null;
 
-        // Stage tiles.
-        float pulse = 0.5f + 0.5f * (float) Math.sin(System.nanoTime() / 1e9 * Math.PI * 2);
+        // Stage tiles (the current one pulses in the other pass).
         for (int level = 0; level < StoryRoute.LEVELS; level++) {
             for (int c = 0; c < StoryRoute.COLUMNS; c++) {
                 int id = StoryRoute.GRID[level][c];
@@ -497,7 +610,7 @@ public class BottomScreenView extends View {
                 }
                 boolean visited = contains(stages, pathCount, id);
                 drawStageTile(canvas, id, level * 5 + c, nodeX(level, columnWidth, pad), nodeY(c, rowHeight, chartTop),
-                    boxWidth, boxHeight, visited || option, visited, id == last, pulse, !iconed);
+                    boxWidth, boxHeight, visited || option, visited, false, 0f, !iconed);
             }
         }
 
@@ -515,7 +628,7 @@ public class BottomScreenView extends View {
         }
         if (contains(stages, pathCount, StoryRoute.LAST_STORY)) {
             drawStageTile(canvas, StoryRoute.LAST_STORY, 0, nodeX(StoryRoute.LEVELS, columnWidth, pad),
-                nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, true, last == StoryRoute.LAST_STORY, pulse, true);
+                nodeY(2, rowHeight, chartTop), boxWidth, boxHeight, true, true, false, 0f, true);
         }
 
         // Mission icons on the stages they lead to, as the pause menu shows them.
