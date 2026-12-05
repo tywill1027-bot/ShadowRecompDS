@@ -83,3 +83,20 @@ adb push <PC install>/game /storage/emulated/0/Android/data/io.github.shadowreco
 ```
 
 Logs: `adb logcat -s ShadowRecomp SDL`.
+
+## 120 fps
+
+The game asks for the top screen's fastest refresh rate and caps its frame rate to it (`FPS = 120`
+by default on Android, with VSync on). Android won't go above the system's peak refresh rate, so
+on the AYN Thor turn on 120 Hz with the "peak refresh rate" quick-settings tile or the display
+settings.
+
+Over adb, set both values: the Thor's firmware only applies a refresh-rate change once both
+`peak_refresh_rate` and `min_refresh_rate` have changed (the minimum can stay at 60). Writing the
+exact text a setting already holds isn't a change, so if `adb shell settings get system min_refresh_rate`
+already prints `60`, write `60.0` instead.
+
+```bash
+adb shell settings put system peak_refresh_rate 120.0
+adb shell settings put system min_refresh_rate 60
+```
