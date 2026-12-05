@@ -15,7 +15,6 @@
 #include <patches/multiplayer_mod_patches.h>
 #include <misc/rich_presence/shadow_rpc.h>
 
-static std::thread::id g_mainThreadId = std::this_thread::get_id();
 
 static void CloseAndSaveResources()
 {
@@ -110,7 +109,7 @@ void UpdateSDLEventsMidAsmHook(X86Context& __restrict ctx, uint8_t* base)
 	while (!shouldQuit)
 	{
 		// fix unresponsive window
-		if (std::this_thread::get_id() == g_mainThreadId)
+		if (std::this_thread::get_id() == App::s_mainThreadId)
 		{
 			MainThreadDispatcher::Get().Flush(); // This runs the callbacks needed from user's config
 			SDL_PumpEvents();

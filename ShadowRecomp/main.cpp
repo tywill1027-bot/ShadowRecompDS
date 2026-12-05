@@ -3,6 +3,7 @@
 #include <kernel/heap.h>
 #include <kernel/function.h>
 #include <gpu/video.h>
+#include <app.h>
 #include <cpu/guest_thread.h>
 #include <input/input.h>
 #include <file.h>
@@ -201,6 +202,8 @@ static void AbortCrashDump(int)
 
 int main(int argc, char* argv[])
 {
+    App::s_mainThreadId = std::this_thread::get_id();
+
 #ifdef _WIN32
     SetUnhandledExceptionFilter(WriteCrashDump);
     signal(SIGABRT, AbortCrashDump);

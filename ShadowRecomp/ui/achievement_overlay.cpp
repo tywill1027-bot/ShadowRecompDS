@@ -20,9 +20,6 @@ static double g_appearTime{};
 static Achievement g_achievement{};
 static ImFont* g_fntSeurat;
 
-// Dequeue achievements only in the main thread. This is also extra thread safety.
-static std::thread::id g_mainThreadId = std::this_thread::get_id();
-
 static bool CanDequeueAchievement()
 {
     return !AchievementOverlay::s_queue.empty();
