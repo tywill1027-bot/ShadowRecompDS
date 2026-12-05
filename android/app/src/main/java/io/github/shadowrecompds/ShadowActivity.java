@@ -14,10 +14,12 @@ import android.view.WindowManager;
 import org.libsdl.app.SDLActivity;
 
 /**
- * Hosts the recompiled game on the main (top) display.
- * The bottom-screen companion UI is added in a later milestone.
+ * Hosts the recompiled game on the main (top) display and the companion UI on the
+ * second display ({@link BottomScreen}).
  */
 public class ShadowActivity extends SDLActivity {
+
+    private BottomScreen bottomScreen;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,6 +34,23 @@ public class ShadowActivity extends SDLActivity {
         }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        bottomScreen = new BottomScreen(this);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (bottomScreen != null) {
+            bottomScreen.onStart();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (bottomScreen != null) {
+            bottomScreen.onStop();
+        }
+        super.onStop();
     }
 
     /** Called from native code: can the installer read shared storage by path? */

@@ -110,6 +110,7 @@ elseif (ANDROID)
     set(SHADOW_RECOMP_OS_CXX_SOURCES
         "os/android/logger_android.cpp"
         "os/android/media_android.cpp"
+        "os/android/dual_screen_android.cpp"
         "os/android/process_android.cpp"
         "os/android/storage_android.cpp"
         "os/android/vulkan_driver_android.cpp"
