@@ -65,4 +65,9 @@ namespace os::android::dual_screen
 
     // Called from the game's main loop.
     void Publish(const State& state);
+
+    // The game display's current refresh rate (Hz) as Android reports it, or 0 before the
+    // activity has said. SDL only learns the rate when the surface changes, which misses a
+    // switch to 120 Hz that happens after the surface exists.
+    float GetDisplayRefreshRate();
 }

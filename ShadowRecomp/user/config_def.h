@@ -106,7 +106,12 @@ CONFIG_DEFINE_ENUM_LOCALISED("Video", EFMVAspectRatio, FMVAspectRatio, EFMVAspec
 CONFIG_DEFINE_LOCALISED("Video", float, MaxHUDWidth, 0.0f, false);
 CONFIG_DEFINE_LOCALISED("Video", bool, VSync, true, false);
 CONFIG_DEFINE_ENUM("Video", ETripleBuffering, TripleBuffering, ETripleBuffering::Auto, false);
+#ifdef __ANDROID__
+// Handhelds like the AYN Thor have 120 Hz panels; with VSync the cap drops to the display's rate.
+CONFIG_DEFINE_LOCALISED("Video", int32_t, FPS, 120, false);
+#else
 CONFIG_DEFINE_LOCALISED("Video", int32_t, FPS, 60, false);
+#endif
 CONFIG_DEFINE_ENUM_LOCALISED("Video", ECutsceneFramerate, CutsceneFramerate, ECutsceneFramerate::Original, false);
 CONFIG_DEFINE_LOCALISED("Video", float, Brightness, 0.5f, false);
 CONFIG_DEFINE_LOCALISED("Video", float, BloomIntensity, 0.7f, false);

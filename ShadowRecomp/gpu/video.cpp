@@ -52,6 +52,9 @@
 #include <shared_mutex>
 #include <patches/multi_core_patches.h>
 #include <user/achievement_manager.h>
+#ifdef __ANDROID__
+#include <os/android/dual_screen_android.h>
+#endif
 #include "pipeline.h"
 
 const uint32_t GuestDevicePtrAddr = 0x3E0A18;
@@ -3232,6 +3235,13 @@ GpuInfo Video::GetGpuInfo()
 // the display or its mode cannot be determined.
 static double GetDisplayRefreshRate()
 {
+#ifdef __ANDROID__
+	if (float rate = os::android::dual_screen::GetDisplayRefreshRate(); rate > 0.0f)
+	{
+		return std::round((double)rate);
+	}
+#endif
+
 	// SDL caches display modes in memory; this is a cheap read.
 	auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(GameWindow::s_pWindow));
 	if (mode && mode->refresh_rate > 0.0f)

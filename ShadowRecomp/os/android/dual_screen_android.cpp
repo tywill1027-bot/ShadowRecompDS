@@ -1,5 +1,6 @@
 #include "dual_screen_android.h"
 
+#include <atomic>
 #include <jni.h>
 #include <mutex>
 
@@ -7,6 +8,7 @@ namespace
 {
     std::mutex g_stateMutex;
     os::android::dual_screen::State g_state{};
+    std::atomic<float> g_refreshRate{ 0.0f };
 
     using os::android::dual_screen::MAX_ENEMIES;
     using os::android::dual_screen::MAX_ROUTE;
@@ -42,6 +44,17 @@ namespace os::android::dual_screen
         std::lock_guard lock(g_stateMutex);
         g_state = state;
     }
+
+    float GetDisplayRefreshRate()
+    {
+        return g_refreshRate.load(std::memory_order_relaxed);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shadowrecompds_ShadowActivity_nativeSetRefreshRate(JNIEnv*, jclass, jfloat rate)
+{
+    g_refreshRate.store(rate, std::memory_order_relaxed);
 }
 
 // Fills dst with the latest snapshot and returns its game frame number (0 before the

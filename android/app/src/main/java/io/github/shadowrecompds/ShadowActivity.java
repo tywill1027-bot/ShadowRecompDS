@@ -1,14 +1,18 @@
 package io.github.shadowrecompds;
 
 import android.content.Intent;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.Display;
 import android.view.WindowManager;
 
 import org.libsdl.app.SDLActivity;
@@ -20,6 +24,17 @@ import org.libsdl.app.SDLActivity;
 public class ShadowActivity extends SDLActivity {
 
     private BottomScreen bottomScreen;
+
+    /** Tells the game the top display's refresh rate, which caps its frame rate with VSync. */
+    private static native void nativeSetRefreshRate(float rate);
+
+    private final DisplayManager.DisplayListener refreshRateListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) { }
+        @Override public void onDisplayRemoved(int displayId) { }
+        @Override public void onDisplayChanged(int displayId) {
+            if (displayId == Display.DEFAULT_DISPLAY) reportRefreshRate();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -34,7 +49,48 @@ public class ShadowActivity extends SDLActivity {
         }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        requestFastestDisplayMode();
+        getSystemService(DisplayManager.class).registerDisplayListener(refreshRateListener, new Handler(Looper.getMainLooper()));
+        reportRefreshRate();
         bottomScreen = new BottomScreen(this);
+    }
+
+    /**
+     * Asks for the display's fastest refresh rate at its current resolution (120 Hz on the
+     * Thor; Android otherwise keeps games at 60 Hz). The game reads the rate back through SDL
+     * and caps its frame rate to it.
+     */
+    private void requestFastestDisplayMode() {
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode current = display.getMode();
+        Display.Mode best = current;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                && mode.getRefreshRate() > best.getRefreshRate()) {
+                best = mode;
+            }
+        }
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.preferredDisplayModeId = best.getModeId();
+        getWindow().setAttributes(params);
+        Log.i("ShadowRecomp", "Requested display mode " + best.getModeId() + " (" + best.getRefreshRate() + " Hz)");
+    }
+
+    private void reportRefreshRate() {
+        float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
+        try {
+            nativeSetRefreshRate(rate);
+            Log.i("ShadowRecomp", "Display refresh rate " + rate + " Hz");
+        } catch (UnsatisfiedLinkError e) {
+            // The native library failed to load; SDL already shows its error.
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        getSystemService(DisplayManager.class).unregisterDisplayListener(refreshRateListener);
+        super.onDestroy();
     }
 
     @Override
