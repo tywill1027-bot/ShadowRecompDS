@@ -8,6 +8,8 @@
 #include <volk.h>
 #include <user/paths.h>
 #include <user/registry.h>
+#include <chrono>
+#include <thread>
 #include <audio/driver/sdl3_driver.h>
 #include <cpu/guest_thread.h>
 #include <gpu/frame_pacing/timer_resolution.h>
@@ -112,7 +114,7 @@ std::atomic<bool> shouldQuit = false;
 // So we do a mid asm hook in the entry point function and put our loop there instead
 void UpdateSDLEventsMidAsmHook(X86Context& __restrict ctx, uint8_t* base)
 {
-	SDL_Event event;
+	[[maybe_unused]] SDL_Event event;
 	while (!shouldQuit)
 	{
 		// fix unresponsive window
@@ -125,6 +127,13 @@ void UpdateSDLEventsMidAsmHook(X86Context& __restrict ctx, uint8_t* base)
 			input::Update();
 		}
 
+#ifdef __ANDROID__
+		// SDL's Android wait never blocks here (it keeps waking on its lifecycle semaphore), which
+		// pinned a big core at 100% for nothing. Events were just pumped and flushed, so a short
+		// sleep is all this loop needs; 2 ms keeps input polling at ~500 Hz.
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+#else
 		SDL_WaitEventTimeout(&event, 8);
+#endif
 	}
 }
