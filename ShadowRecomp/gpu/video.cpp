@@ -296,7 +296,12 @@ static std::unique_ptr<RenderCommandFence> g_copyCommandFence;
 static std::unique_ptr<RenderSwapChain> g_swapChain;
 static bool g_swapChainValid;
 
+#ifdef __ANDROID__
+// Android swapchains (Adreno, Mali) expose RGBA8, not BGRA8.
+static constexpr RenderFormat BACKBUFFER_FORMAT = RenderFormat::R8G8B8A8_UNORM;
+#else
 static constexpr RenderFormat BACKBUFFER_FORMAT = RenderFormat::B8G8R8A8_UNORM;
+#endif
 
 // Sewer sez: Settings the FF pixel shader reads on every pixel (Vulkan only).
 //            We push these directly, rather than having GPU do mem read for faster

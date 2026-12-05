@@ -1,6 +1,8 @@
 ﻿#include "installer_wizard.h"
 
+#ifndef __ANDROID__
 #include <nfd.h>
+#endif
 #include <audio/embedded_player.h>
 #include <install/installer.h>
 #include <gpu/video.h>
@@ -1332,7 +1334,9 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 	input::Init();
 
 	EmbeddedPlayer::Init();
+#ifndef __ANDROID__
 	NFD_Init();
+#endif
 
 	GameWindow::SetFullscreenCursorVisibility(true);
 	s_isVisible = true;
@@ -1353,6 +1357,10 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 		{
 			g_browseClicked = false;
 
+#ifdef __ANDROID__
+			// TODO(android): replace with an Android file picker (milestone 2).
+			g_statusMessage = "Copy your Xbox ISO into Android/data/<app>/files on the device, then restart.";
+#else
 			nfdu8filteritem_t filters[] = { {"Xbox ISO or default.xbe", "iso,xbe"} };
 			nfdu8char_t* outPath = nullptr;
 			nfdresult_t result = NFD_OpenDialogU8(&outPath, filters, 1, nullptr);
@@ -1368,6 +1376,7 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 			{
 				g_statusMessage = NFD_GetError();
 			}
+#endif
 		}
 
 		SDL_Event event;
@@ -1421,7 +1430,9 @@ bool InstallerWizard::Run(std::filesystem::path installPath)
 	}
 	Config::Save();
 
+#ifndef __ANDROID__
 	NFD_Quit();
+#endif
 	InstallerWizard::Shutdown();
 	EmbeddedPlayer::Shutdown();
 

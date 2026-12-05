@@ -41,10 +41,12 @@ Memory::Memory()
 	DWORD oldProtect;
 	VirtualProtect(base, 4096, PAGE_NOACCESS, &oldProtect);
 #else
-	base = (uint8_t*)mmap((void*)0x100000000ull, X86_MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	// MAP_NORESERVE: the guest space is mostly untouched, so don't charge it against
+	// overcommit limits (Android kernels are stricter about large anonymous maps).
+	base = (uint8_t*)mmap((void*)0x100000000ull, X86_MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
 
 	if (base == (uint8_t*)MAP_FAILED)
-		base = (uint8_t*)mmap(NULL, X86_MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		base = (uint8_t*)mmap(NULL, X86_MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
 
 	mprotect(base, 4096, PROT_NONE);
 #endif

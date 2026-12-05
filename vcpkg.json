@@ -14,8 +14,14 @@
       "platform": "linux"
     },
     "freetype",
-    "curl",
-    "nativefiledialog-extended"
+    {
+      "name": "curl",
+      "platform": "!android"
+    },
+    {
+      "name": "nativefiledialog-extended",
+      "platform": "!android"
+    }
   ],
   "vcpkg-configuration": {
     "overlay-triplets": [

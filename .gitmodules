@@ -50,3 +50,6 @@
 	path = tools/XboxRecomp2
 	url = https://github.com/Sewer56/XboxRecomp2.git
 	branch = main
+[submodule "thirdparty/libadrenotools"]
+	path = thirdparty/libadrenotools
+	url = https://github.com/bylaws/libadrenotools

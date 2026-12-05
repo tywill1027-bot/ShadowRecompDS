@@ -1,0 +1,35 @@
+diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
+index 58749c4..db6cb34 100644
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -27,6 +27,12 @@
+ // TODO:
+ // - Fix resource pools.
+ 
++#ifdef __ANDROID__
++// Supplied by the app: returns a vkGetInstanceProcAddr from a driver it loaded itself
++// (e.g. Mesa Turnip through libadrenotools), or null to use the system loader.
++extern "C" PFN_vkGetInstanceProcAddr plume_android_get_instance_proc_addr();
++#endif
++
+ namespace plume {
+     // Backend constants.
+ 
+@@ -4497,7 +4503,17 @@ namespace plume {
+ #else
+     VulkanInterface::VulkanInterface() {
+ #endif
++#ifdef __ANDROID__
++        VkResult res = VK_SUCCESS;
++        if (PFN_vkGetInstanceProcAddr getInstanceProcAddr = plume_android_get_instance_proc_addr()) {
++            volkInitializeCustom(getInstanceProcAddr);
++        }
++        else {
++            res = volkInitialize();
++        }
++#else
+         VkResult res = volkInitialize();
++#endif
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "volkInitialize failed with error code 0x%X.\n", res);
+             return;

@@ -27,8 +27,14 @@ function(BIN2C)
         set(BIN2C_ARGS_COMPRESSION_TYPE "none")
     endif()
 
+    if (CMAKE_CROSSCOMPILING)
+        set(BIN2C_TOOL "${SHADOW_RECOMP_HOST_TOOLS_DIR}/file_to_c${CMAKE_HOST_EXECUTABLE_SUFFIX}")
+    else()
+        set(BIN2C_TOOL $<TARGET_FILE:file_to_c>)
+    endif()
+
     add_custom_command(OUTPUT "${BIN2C_ARGS_DEST_FILE}.c"
-        COMMAND $<TARGET_FILE:file_to_c> "${BIN2C_ARGS_SOURCE_FILE}" "${BIN2C_ARGS_ARRAY_NAME}" "${BIN2C_ARGS_COMPRESSION_TYPE}" "${BIN2C_ARGS_DEST_FILE}.c" "${BIN2C_ARGS_DEST_FILE}.h"
+        COMMAND ${BIN2C_TOOL} "${BIN2C_ARGS_SOURCE_FILE}" "${BIN2C_ARGS_ARRAY_NAME}" "${BIN2C_ARGS_COMPRESSION_TYPE}" "${BIN2C_ARGS_DEST_FILE}.c" "${BIN2C_ARGS_DEST_FILE}.h"
         DEPENDS "${BIN2C_ARGS_SOURCE_FILE}"
         BYPRODUCTS "${BIN2C_ARGS_DEST_FILE}.h"
         COMMENT "Generating binary header for ${BIN2C_ARGS_SOURCE_FILE}..."
@@ -99,6 +105,14 @@ if (WIN32)
         "os/win32/user_win32.cpp"
         "os/win32/version_win32.cpp"
 
+    )
+elseif (ANDROID)
+    set(SHADOW_RECOMP_OS_CXX_SOURCES
+        "os/android/logger_android.cpp"
+        "os/android/media_android.cpp"
+        "os/android/process_android.cpp"
+        "os/android/vulkan_driver_android.cpp"
+        "os/linux/user_linux.cpp"
     )
 elseif (CMAKE_SYSTEM_NAME MATCHES "Linux")
     set(SHADOW_RECOMP_OS_CXX_SOURCES
@@ -368,6 +382,10 @@ elseif (APPLE)
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${MACOS_BUNDLE_VERSION}
             MACOSX_BUNDLE_ICON_FILE "game_icon.icns"
     )
+elseif (ANDROID)
+    # SDLActivity loads the game as libmain.so and calls SDL_main.
+    add_library(ShadowRecomp SHARED ${SHADOW_RECOMP_CXX_SOURCES})
+    set_target_properties(ShadowRecomp PROPERTIES OUTPUT_NAME "main")
 else()
     add_executable(ShadowRecomp ${SHADOW_RECOMP_CXX_SOURCES})
 endif()
@@ -389,8 +407,10 @@ if (SHADOW_RECOMP_D3D12)
 endif()
 
 #find_package(directx-dxc REQUIRED)
-find_package(CURL REQUIRED)
-find_package(nfd REQUIRED)
+if (NOT ANDROID)
+    find_package(CURL REQUIRED)
+    find_package(nfd REQUIRED)
+endif()
 
 include(FetchContent)
 
@@ -453,9 +473,21 @@ target_link_libraries(ShadowRecomp PRIVATE
     plume
     XShaderRecompLib
     nlohmann_json::nlohmann_json
-    nfd::nfd
-    CURL::libcurl
 )
+
+if (ANDROID)
+    list(REMOVE_ITEM SHADOW_RECOMP_CXX_SOURCES "install/update_checker.cpp")
+    get_target_property(_sr_sources ShadowRecomp SOURCES)
+    list(FILTER _sr_sources EXCLUDE REGEX "install/update_checker\.cpp$")
+    set_property(TARGET ShadowRecomp PROPERTY SOURCES ${_sr_sources} "install/update_checker_android.cpp")
+    find_package(Freetype REQUIRED)
+    target_link_libraries(ShadowRecomp PRIVATE Freetype::Freetype android log adrenotools)
+    # adrenotools dlopens these hook libraries from the APK's native lib dir at runtime.
+    add_dependencies(ShadowRecomp main_hook file_redirect_hook gsl_alloc_hook hook_impl)
+    target_compile_definitions(ShadowRecomp PRIVATE SHADOW_RECOMP_ANDROID)
+else()
+    target_link_libraries(ShadowRecomp PRIVATE nfd::nfd CURL::libcurl)
+endif()
 
 
 target_compile_definitions(XShaderRecompLib PRIVATE SHADOW_RECOMP $<$<CONFIG:Release>:XSHADER_RECOMP_NOLOGGING>)

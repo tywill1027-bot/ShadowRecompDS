@@ -1,4 +1,4 @@
-﻿# CMakeList.txt : Top-level CMake project file, do global configuration
+# CMakeList.txt : Top-level CMake project file, do global configuration
 # and include sub-projects here.
 #
 cmake_minimum_required (VERSION 3.20)
@@ -60,6 +60,19 @@ endif()
 
 add_subdirectory(${SHADOW_RECOMP_THIRDPARTY_ROOT})
 add_subdirectory(${SHADOW_RECOMP_TOOLS_ROOT})
+
+if (ANDROID AND TARGET fmt)
+    # fmt's os.cc relies on <cstdlib> arriving transitively, which Android's libc++ doesn't do.
+    target_compile_options(fmt PRIVATE "SHELL:-include cstdlib")
+endif()
+
+if (ANDROID)
+    # libadrenotools loads the bundled Mesa Turnip driver in place of the stock one.
+    if (NOT CMAKE_ANDROID_ARCH_ABI)
+        set(CMAKE_ANDROID_ARCH_ABI ${ANDROID_ABI})
+    endif()
+    add_subdirectory("${SHADOW_RECOMP_THIRDPARTY_ROOT}/libadrenotools" EXCLUDE_FROM_ALL)
+endif()
 
 # Include sub-projects.
 add_subdirectory("ShadowRecompLib")
