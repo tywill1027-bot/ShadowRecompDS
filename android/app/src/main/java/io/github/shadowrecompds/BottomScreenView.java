@@ -792,9 +792,39 @@ public class BottomScreenView extends View {
 
         boolean stalled = now - lastFrameChangeNanos > FPS_WINDOW_NANOS / 2; // e.g. while loading
         String value = stalled ? "0" : measuredFps < 0 ? "-" : String.valueOf(Math.round(measuredFps));
-        float numberHeight = 120 * dp; // the game's font is small; much bigger turns blocky
-        drawText(canvas, value, centerX, centerY - numberHeight * 0.62f, numberHeight, GameFont.Align.CENTER, COLOR_TEXT);
-        drawText(canvas, "FPS", centerX, centerY + numberHeight * 0.45f, 34 * dp,
-            GameFont.Align.CENTER, COLOR_TEXT_DIM);
+        // As big as fits: about 55% of the space under the tabs, and three digits within 80% of
+        // the width. The game's font has only 24-pixel glyphs, which turn blocky or blobby at this
+        // size, so the number uses the system's vector sans-serif, styled like the game's text.
+        float numberSize = (getHeight() - top) * 0.56f;
+        bigText.setTextSize(numberSize);
+        float digitsWidth = bigText.measureText("000");
+        if (digitsWidth > getWidth() * 0.8f) numberSize *= getWidth() * 0.8f / digitsWidth;
+        float labelSize = numberSize * 0.19f;
+        float gap = numberSize * 0.13f;
+        float numberCap = numberSize * 0.72f; // digit height for this typeface
+        float labelCap = labelSize * 0.72f;
+        float baseline = centerY + (numberCap - gap - labelCap) / 2 - 4 * dp;
+
+        drawBigText(canvas, value, centerX, baseline, numberSize, COLOR_TEXT);
+        drawBigText(canvas, "FPS", centerX, baseline + gap + labelCap, labelSize, COLOR_TEXT_DIM);
+    }
+
+    private final Paint bigText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    {
+        bigText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        bigText.setTextAlign(Paint.Align.CENTER);
+        bigText.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    /** Large text, centred on x: a white fill over a dark outline, like the game's own text. */
+    private void drawBigText(Canvas canvas, String value, float x, float baseline, float size, int color) {
+        bigText.setTextSize(size);
+        bigText.setStyle(Paint.Style.STROKE);
+        bigText.setStrokeWidth(Math.max(3 * dp, size * 0.07f));
+        bigText.setColor(COLOR_OUTLINE);
+        canvas.drawText(value, x, baseline, bigText);
+        bigText.setStyle(Paint.Style.FILL);
+        bigText.setColor(color);
+        canvas.drawText(value, x, baseline, bigText);
     }
 }
