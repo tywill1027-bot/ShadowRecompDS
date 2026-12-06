@@ -26,7 +26,7 @@ import java.util.Locale;
  */
 public class BottomScreenView extends View {
 
-    private static final String[] TAB_TITLES = { "RADAR", "STORY ROUTE", "STATUS" };
+    private static final String[] TAB_TITLES = { "RADAR", "STORY ROUTE", "FPS" };
     private static final int TAB_RADAR = 0;
     private static final int TAB_ROUTE = 1;
     private static final int TAB_STATUS = 2;
@@ -52,7 +52,7 @@ public class BottomScreenView extends View {
 
     /** Redraws at most this often; more is wasted power on a 120 Hz panel. */
     private static final float MAX_REDRAW_RATE = 60f;
-    /** The status page is all text that needn't move smoothly: 10 redraws a second. */
+    /** The FPS tab only shows a number: 10 redraws a second. */
     private static final int STATUS_REDRAW_DIVISOR = 6;
 
     // What doesn't change from frame to frame (backdrop, tab bar, radar dial, route chart) is
@@ -760,48 +760,41 @@ public class BottomScreenView extends View {
 
     // ---- Status ----
 
+    // The FPS tab counts frames the game actually finished over one-second windows, smoothed
+    // so redraw timing doesn't make a steady rate flicker by one.
+    private static final long FPS_WINDOW_NANOS = 1_000_000_000L;
+    private long fpsSampleFrame;
+    private long fpsSampleNanos;
+    private float measuredFps = -1;
+
+    /** The FPS tab: one big frame-rate number. */
     private void drawStatus(Canvas canvas, float top, long now) {
-        float x = 28 * dp;
-        float y = top + 26 * dp;
-        float line = 36 * dp;
-        float textHeight = 24 * dp;
+        float centerX = getWidth() / 2f;
+        float centerY = top + (getHeight() - top) / 2f;
 
         if (!stateReady || state.frame == 0) {
-            drawText(canvas, "Waiting for the game...", x, y, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
+            drawText(canvas, "Waiting for the game...", centerX, centerY - 12 * dp, 24 * dp, GameFont.Align.CENTER, COLOR_TEXT_DIM);
             return;
         }
 
-        boolean stalled = now - lastFrameChangeNanos > 500_000_000L;
-        String scene = state.loading ? "Loading" : state.inMainMenu ? "Menus" : "In game";
-
-        drawRow(canvas, x, y, textHeight, "Game frame", state.frame + (stalled ? "  (paused)" : ""));
-        drawRow(canvas, x, y + line, textHeight, "Game FPS", state.deltaTime > 0
-            ? String.format(Locale.US, "%.1f", 1f / state.deltaTime) : "-");
-        drawRow(canvas, x, y + line * 2, textHeight, "Scene", scene + "  (mode " + state.gameMode + ")");
-        drawRow(canvas, x, y + line * 3, textHeight, "Player", state.playerValid
-            ? String.format(Locale.US, "%.1f, %.1f, %.1f", state.playerX, state.playerY, state.playerZ)
-            : "-");
-        drawRow(canvas, x, y + line * 4, textHeight, "Camera", state.cameraValid
-            ? String.format(Locale.US, "%.0f deg", Math.toDegrees(Math.atan2(state.cameraForwardX, state.cameraForwardZ))) : "-");
-        drawRow(canvas, x, y + line * 5, textHeight, "Enemies", String.valueOf(state.enemyCount));
-        StringBuilder route = new StringBuilder();
-        for (int i = 0; i < state.routeCount; i++) {
-            route.append(i == 0 ? "" : " > ").append(state.route[i]);
+        long elapsed = now - fpsSampleNanos;
+        if (fpsSampleNanos == 0 || elapsed > 3 * FPS_WINDOW_NANOS || state.frame < fpsSampleFrame) {
+            // First look, back from another tab, or the game restarted its count: start over.
+            fpsSampleFrame = state.frame;
+            fpsSampleNanos = now;
+            measuredFps = -1;
+        } else if (elapsed >= FPS_WINDOW_NANOS) {
+            float rate = (state.frame - fpsSampleFrame) * 1e9f / elapsed;
+            measuredFps = measuredFps < 0 || Math.abs(rate - measuredFps) > 5 ? rate : measuredFps * 0.6f + rate * 0.4f;
+            fpsSampleFrame = state.frame;
+            fpsSampleNanos = now;
         }
-        drawRow(canvas, x, y + line * 6, textHeight, "Route", state.routeCount > 0 ? route.toString() : "-");
-        StringBuilder next = new StringBuilder();
-        String[] labels = { "Dark ", "Neutral ", "Hero " };
-        for (int m = 0; m < 3; m++) {
-            int target = state.routeNext[m];
-            if (target == GameState.ROUTE_NONE) continue;
-            if (next.length() > 0) next.append("  ");
-            next.append(labels[m]).append(target == GameState.ROUTE_ENDING ? "ending" : String.valueOf(target));
-        }
-        drawRow(canvas, x, y + line * 7, textHeight, "Next", next.length() > 0 ? next.toString() : "-");
-    }
 
-    private void drawRow(Canvas canvas, float x, float y, float height, String label, String value) {
-        drawText(canvas, label, x, y, height, GameFont.Align.LEFT, COLOR_TEXT_DIM);
-        drawText(canvas, value, x + 190 * dp, y, height, GameFont.Align.LEFT, COLOR_TEXT);
+        boolean stalled = now - lastFrameChangeNanos > FPS_WINDOW_NANOS / 2; // e.g. while loading
+        String value = stalled ? "0" : measuredFps < 0 ? "-" : String.valueOf(Math.round(measuredFps));
+        float numberHeight = 120 * dp; // the game's font is small; much bigger turns blocky
+        drawText(canvas, value, centerX, centerY - numberHeight * 0.62f, numberHeight, GameFont.Align.CENTER, COLOR_TEXT);
+        drawText(canvas, "FPS", centerX, centerY + numberHeight * 0.45f, 34 * dp,
+            GameFont.Align.CENTER, COLOR_TEXT_DIM);
     }
 }
