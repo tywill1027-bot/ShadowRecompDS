@@ -3,6 +3,7 @@
 #include <string>
 #include <chrono>
 #include <cstdint>
+#include <mutex>
 
 
 static constexpr uint32_t XBOX_TSC_FREQUENCY = 733333333; // Xbox Time Stamp Counter Frequency
@@ -10,9 +11,44 @@ static constexpr uint32_t XBOX_ACPI_FREQUENCY = 3375000;  // Xbox ACPI frequency
 
 
 static auto g_StartTime = std::chrono::steady_clock::now();
+
+// The game's clocks stop while the app is suspended (Android background), so nothing in the
+// game sees the time it spent away and tries to catch up when it comes back.
+static std::mutex g_clockSuspendMutex;
+static std::chrono::steady_clock::duration g_clockSuspendedTotal{};
+static std::chrono::steady_clock::time_point g_clockSuspendStart{};
+static bool g_clockSuspended = false;
+
+void GuestClock_Suspend()
+{
+	std::lock_guard lock(g_clockSuspendMutex);
+	if (!g_clockSuspended)
+	{
+		g_clockSuspended = true;
+		g_clockSuspendStart = std::chrono::steady_clock::now();
+	}
+}
+
+void GuestClock_Resume()
+{
+	std::lock_guard lock(g_clockSuspendMutex);
+	if (g_clockSuspended)
+	{
+		g_clockSuspended = false;
+		g_clockSuspendedTotal += std::chrono::steady_clock::now() - g_clockSuspendStart;
+	}
+}
+
+static std::chrono::steady_clock::time_point GuestClockNow()
+{
+	std::lock_guard lock(g_clockSuspendMutex);
+	const auto now = g_clockSuspended ? g_clockSuspendStart : std::chrono::steady_clock::now();
+	return now - g_clockSuspendedTotal;
+}
+
 int64_t Timer_GetScaledPerformanceCounter(int64_t Period)
 {
-	auto currentTime = std::chrono::steady_clock::now();
+	auto currentTime = GuestClockNow();
 	auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
 		currentTime - g_StartTime
 	).count();
@@ -44,7 +80,7 @@ X86_OVERRIDE_FUNC(sub_116B0)
 uint32_t GetKeTickCountImpl()
 {
 	//return GetTickCount();
-	return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+	return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(GuestClockNow().time_since_epoch()).count());
 }
 
 

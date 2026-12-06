@@ -16,8 +16,55 @@
 #include <input/input.h>
 #include <patches/multiplayer_mod_patches.h>
 #include <misc/rich_presence/shadow_rpc.h>
+
+std::atomic<bool> shouldQuit = false;
+
 #ifdef __ANDROID__
 #include <patches/dual_screen_patches.h>
+#include <sdl_listener.h>
+#include <condition_variable>
+#include <mutex>
+
+// Android keeps the game thread running when the app leaves the screen, so cutscenes and
+// gameplay carried on unseen. Hold the game thread at the start of its next frame while the
+// app is in the background, the way a console suspends a game, and let it go on return.
+static std::mutex g_backgroundMutex;
+static std::condition_variable g_backgroundCv;
+static bool g_inBackground = false;
+
+void GuestClock_Suspend();
+void GuestClock_Resume();
+
+class BackgroundPauseSDLEventListener : public SDLEventListener
+{
+public:
+	bool OnSDLEvent(SDL_Event* event) override
+	{
+		if (event->type == SDL_EVENT_DID_ENTER_BACKGROUND || event->type == SDL_EVENT_WILL_ENTER_FOREGROUND)
+		{
+			const bool background = event->type == SDL_EVENT_DID_ENTER_BACKGROUND;
+			{
+				std::lock_guard lock(g_backgroundMutex);
+				g_inBackground = background;
+			}
+
+			if (background)
+				GuestClock_Suspend();
+			else
+				GuestClock_Resume();
+
+			g_backgroundCv.notify_all();
+		}
+		return false;
+	}
+};
+static BackgroundPauseSDLEventListener g_backgroundPauseSDLEventListener;
+
+static void WaitWhileInBackground()
+{
+	std::unique_lock lock(g_backgroundMutex);
+	g_backgroundCv.wait(lock, [] { return !g_inBackground || shouldQuit.load(); });
+}
 #endif
 
 
@@ -59,6 +106,9 @@ bool Window_OnSDLEvent(void*, SDL_Event* event);
 X86_FUNC_IMPL(__imp__sub_57630);
 X86_OVERRIDE_FUNC(sub_57630)
 {
+#ifdef __ANDROID__
+	WaitWhileInBackground();
+#endif
 	double targetFps = GetTargetFPS();
 	if (targetFps >= FPS_MIN && targetFps < GetUnlockedFPS())
 	{
@@ -106,7 +156,6 @@ X86_OVERRIDE_FUNC(sub_55BE0)
 	X86_STORE_U32(0x54DD8C, (uint32_t)Config::VoiceLanguage.Value);
 }
 
-std::atomic<bool> shouldQuit = false; 
 
 // We need to call SDL_PumpEvents and SDL_FlushEvents in the Main Thread of our program in a function that run every frames.
 // If we don't, the game window will act unresponsive, preventing resizing, closing, etc to work.
