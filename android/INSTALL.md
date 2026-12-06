@@ -33,7 +33,8 @@ GameCube and PlayStation 2 versions won't work.
    file manager to install unknown apps, then tap **Install**.
 3. Open **Shadow Recompiled DS**. The installer starts.
 4. Choose **Browse**. The first time, Android asks for **All files access**; turn it on for
-   Shadow Recompiled DS. Android then restarts the app, so tap **Browse** again.
+   Shadow Recompiled DS, then go back to the game (Android may restart it) and choose
+   **Browse** again.
 5. In the file picker, go to the device storage (not "Recent" or another app) and pick your
    `.iso`, or the `default.xbe` inside your extracted folder.
 6. The installer checks your files and copies the game into the app. This takes a few
