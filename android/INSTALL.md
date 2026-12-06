@@ -96,6 +96,14 @@ run the installer again and put `save` back.
 - **The app closes right away.** Your GPU may not be supported by the bundled driver (see
   "What you need").
 
+## Credits
+
+Shadow Recompiled, the PC port this fork is built on, is the work of the FoxWorkshop team, led by
+Sora with dreamsyntax, Sewer56 and many others: https://github.com/FoxWorkshop/ShadowRecomp.
+This fork adds the Android port and the bottom screen. It was developed with AI assistance: Claude
+(Anthropic's AI model) wrote most of the code and these docs, with tywill1027-bot directing and
+testing it on an AYN Thor Pro.
+
 ## License and source code
 
 Shadow Recompiled DS is free software under the GNU General Public License v3, like Shadow

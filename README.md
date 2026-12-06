@@ -1,14 +1,48 @@
+# Shadow Recompiled DS
+
+**An unofficial Android fork of [Shadow Recompiled](https://github.com/FoxWorkshop/ShadowRecomp) for
+dual-screen handhelds such as the AYN Thor.** The game plays on the top screen at up to 120 fps,
+and the bottom screen shows an enemy radar, the story route and a frame-rate counter, drawn with
+the game's own art and font.
+
 > [!IMPORTANT]
-> **This is Shadow Recompiled DS, an unofficial Android fork** for dual-screen handhelds such as
-> the AYN Thor: the game on the top screen, an enemy radar, story route and FPS counter on the
-> bottom. It is not made or supported by the Shadow Recompiled team, so please don't report its
-> problems to them.
->
-> - Android downloads: [Releases](https://github.com/tywill1027-bot/ShadowRecompDS/releases) of this repository
-> - How to install: [android/INSTALL.md](android/INSTALL.md)
-> - How to build: [android/README.md](android/README.md)
->
-> The rest of this page is the original Shadow Recompiled README, about the official PC port.
+> This fork is not made or supported by the Shadow Recompiled team, so please don't report its
+> problems to them. No game files are included: you need your own Xbox copy of the game.
+
+- **Download:** [Releases](https://github.com/tywill1027-bot/ShadowRecompDS/releases)
+- **Install:** [android/INSTALL.md](android/INSTALL.md)
+- **Build:** [android/README.md](android/README.md)
+
+| Enemy radar | Story route | FPS counter |
+|---|---|---|
+| ![The game on the top screen and the enemy radar on the bottom screen](android/screenshots/radar.jpg) | ![The game on the top screen and the story route on the bottom screen](android/screenshots/route.jpg) | ![The game on the top screen and the FPS counter on the bottom screen](android/screenshots/fps.jpg) |
+
+*Screenshots from an AYN Thor Pro, top and bottom screen captured at the same moment.*
+
+## Who made this
+
+**Shadow Recompiled**, the PC port this fork is built on, is the work of the
+[FoxWorkshop](https://github.com/FoxWorkshop) team: [Sora](https://github.com/Sora-yx) (creator and
+lead developer), [dreamsyntax](https://github.com/dreamsyntax), [Sewer56](https://github.com/Sewer56)
+and everyone listed in the [original credits](#credits) below. All of the recompilation, the
+installer, the options menu, the high frame rate fixes and the game enhancements are theirs. This
+fork only adds the Android port and the bottom screen.
+
+The Android port also relies on [Mesa's Turnip](https://docs.mesa3d.org/drivers/freedreno.html)
+Vulkan driver, loaded with [libadrenotools](https://github.com/bylaws/libadrenotools) by bylaws, on
+[SDL](https://www.libsdl.org/), and on Microsoft's
+[DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler).
+
+## Made with AI
+
+This fork was developed with AI assistance. **Claude** (Anthropic's AI model, working through
+Claude Code) wrote most of the Android port, the bottom screen and the documentation, with
+[tywill1027-bot](https://github.com/tywill1027-bot) directing the work and testing every change on
+an AYN Thor Pro. Commits that Claude contributed to carry a `Co-Authored-By: Claude` line.
+
+---
+
+*The rest of this page is the original Shadow Recompiled README, about the official PC port.*
 
 <p align="center">
     <img src="https://github.com/FoxWorkshop/ShadowRecompResources/blob/master/images/logo/logo.png?raw=true" width="1024"/>
