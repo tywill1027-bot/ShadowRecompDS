@@ -408,3 +408,8 @@ compile_commands.json
 # If you need this you're a geek :eggman:
 # > JOIN THE EGGMAN EMPIRE <
 .direnv/
+
+# Android release signing (never commit)
+android/keystore.properties
+*.jks
+*.keystore
