@@ -1,3 +1,15 @@
+> [!IMPORTANT]
+> **This is Shadow Recompiled DS, an unofficial Android fork** for dual-screen handhelds such as
+> the AYN Thor: the game on the top screen, an enemy radar, story route and FPS counter on the
+> bottom. It is not made or supported by the Shadow Recompiled team, so please don't report its
+> problems to them.
+>
+> - Android downloads: [Releases](https://github.com/tywill1027-bot/ShadowRecompDS/releases) of this repository
+> - How to install: [android/INSTALL.md](android/INSTALL.md)
+> - How to build: [android/README.md](android/README.md)
+>
+> The rest of this page is the original Shadow Recompiled README, about the official PC port.
+
 <p align="center">
     <img src="https://github.com/FoxWorkshop/ShadowRecompResources/blob/master/images/logo/logo.png?raw=true" width="1024"/>
 </p>
