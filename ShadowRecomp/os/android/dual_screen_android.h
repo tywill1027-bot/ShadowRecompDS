@@ -21,6 +21,7 @@ namespace os::android::dual_screen
         ENEMY_BLACK_ARMS = 1,
         ENEMY_GUN = 2,
         ENEMY_EGGMAN = 3,
+        ENEMY_ARTIFICIAL_CHAOS = 4,
     };
 
     struct Enemy

@@ -43,6 +43,8 @@ public final class GameState {
     public static final int ENEMY_BLACK_ARMS = 1;
     public static final int ENEMY_GUN = 2;
     public static final int ENEMY_EGGMAN = 3;
+    public static final int ENEMY_ARTIFICIAL_CHAOS = 4;
+    public static final int ENEMY_KIND_COUNT = 5;
 
     private static native int nativeRead(float[] dst);
 

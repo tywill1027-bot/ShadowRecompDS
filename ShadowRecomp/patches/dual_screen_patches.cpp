@@ -65,8 +65,18 @@ namespace
     constexpr uint32_t SCREEN_INDEX = 0x541A4C;
     constexpr uint32_t SCREEN_VIEW_MATRIX = 0x3C;
 
+    // Black Arms larvae (BkLarva) aren't TEnemyCommonBase enemies: hives (BkLarvaGenerator)
+    // spawn them as objects of their own, built by sub_138480 and destroyed by sub_137150.
+    // larva + 0x34 points at its move object, with the position at + 0x04 like an enemy's model;
+    // + 0xD0 is its state: 0 waiting in the hive, 1-3 out and attacking, 4 killed, 5 gone.
+    constexpr uint32_t LARVA_MODEL = 0x34;
+    constexpr uint32_t LARVA_STATE = 0xD0;
+    constexpr uint32_t LARVA_STATE_WAITING = 0;
+    constexpr uint32_t LARVA_STATE_KILLED = 4;
+
     std::mutex g_enemyMutex; // enemies can be built on loader threads
     std::vector<uint32_t> g_enemies;
+    std::vector<uint32_t> g_larvae;
     std::unordered_map<uint32_t, ds::EnemyKind> g_kindByVtable;
 
     std::atomic<uint32_t> g_frame;
@@ -115,8 +125,11 @@ namespace
         ds::EnemyKind kind = ds::ENEMY_OTHER;
         if (const char* name = GetClassName(vtable))
         {
-            // e.g. ".?AV?$EnemyTemplate@VBkSoldierBase@@VBkSoldierAI@@@@"
-            if (std::strstr(name, "@VBk") || std::strstr(name, "AVBk"))
+            // e.g. ".?AV?$EnemyTemplate@VBkSoldierBase@@VBkSoldierAI@@@@". Artificial Chaos
+            // (".?AVBkChaosTask@BkChaos@@") carries the Black Arms prefix but is a faction of its own.
+            if (std::strstr(name, "BkChaos"))
+                kind = ds::ENEMY_ARTIFICIAL_CHAOS;
+            else if (std::strstr(name, "@VBk") || std::strstr(name, "AVBk"))
                 kind = ds::ENEMY_BLACK_ARMS;
             else if (std::strstr(name, "@VGun") || std::strstr(name, "AVGun"))
                 kind = ds::ENEMY_GUN;
@@ -135,23 +148,35 @@ namespace
         static std::vector<Found> found;
         found.clear();
 
+        auto add = [&](uint32_t model, ds::EnemyKind kind)
+        {
+            if (!IsGuestPointer(model))
+                return;
+
+            auto* pos = (RwV3d*)g_memory.Translate(model + MODEL_POSITION);
+            if (!std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
+                return;
+
+            float dx = pos->x - state.playerX;
+            float dy = pos->y - state.playerY;
+            float dz = pos->z - state.playerZ;
+            found.push_back({ hasPlayer ? dx * dx + dy * dy + dz * dz : 0.0f,
+                { pos->x, pos->y, pos->z, kind } });
+        };
+
         {
             std::lock_guard lock(g_enemyMutex);
             for (uint32_t enemy : g_enemies)
             {
-                uint32_t model = X86_LOAD_U32(enemy + ENEMY_MODEL);
-                if (!IsGuestPointer(model) || IsDefeated(enemy))
-                    continue;
+                if (!IsDefeated(enemy))
+                    add(X86_LOAD_U32(enemy + ENEMY_MODEL), ClassifyEnemy(enemy));
+            }
 
-                auto* pos = (RwV3d*)g_memory.Translate(model + MODEL_POSITION);
-                if (!std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
-                    continue;
-
-                float dx = pos->x - state.playerX;
-                float dy = pos->y - state.playerY;
-                float dz = pos->z - state.playerZ;
-                found.push_back({ hasPlayer ? dx * dx + dy * dy + dz * dz : 0.0f,
-                    { pos->x, pos->y, pos->z, ClassifyEnemy(enemy) } });
+            for (uint32_t larva : g_larvae)
+            {
+                uint32_t larvaState = X86_LOAD_U32(larva + LARVA_STATE);
+                if (larvaState != LARVA_STATE_WAITING && larvaState < LARVA_STATE_KILLED)
+                    add(X86_LOAD_U32(larva + LARVA_MODEL), ds::ENEMY_BLACK_ARMS);
             }
         }
 
@@ -311,6 +336,29 @@ X86_OVERRIDE_FUNC(sub_CFA60)
         std::erase(g_enemies, ctx.ecx.u32);
     }
     __imp__sub_CFA60(ctx, base);
+}
+
+// BkLarva ctor
+X86_FUNC_IMPL(__imp__sub_138480);
+X86_OVERRIDE_FUNC(sub_138480)
+{
+    uint32_t larva = ctx.ecx.u32;
+    __imp__sub_138480(ctx, base);
+
+    std::lock_guard lock(g_enemyMutex);
+    if (std::find(g_larvae.begin(), g_larvae.end(), larva) == g_larvae.end())
+        g_larvae.push_back(larva);
+}
+
+// BkLarva dtor
+X86_FUNC_IMPL(__imp__sub_137150);
+X86_OVERRIDE_FUNC(sub_137150)
+{
+    {
+        std::lock_guard lock(g_enemyMutex);
+        std::erase(g_larvae, ctx.ecx.u32);
+    }
+    __imp__sub_137150(ctx, base);
 }
 
 #endif

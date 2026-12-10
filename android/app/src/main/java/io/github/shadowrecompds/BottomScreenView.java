@@ -315,6 +315,7 @@ public class BottomScreenView extends View {
     private static final int COLOR_BLACK_ARMS = 0xFFE0303F;
     private static final int COLOR_GUN = 0xFF3C8DDC;
     private static final int COLOR_EGGMAN = 0xFFF0B428;
+    private static final int COLOR_ARTIFICIAL_CHAOS = 0xFF3CD2A0;
     private static final int COLOR_OTHER_ENEMY = 0xFFB0B0B8;
 
     private int radarRange = 1;
@@ -326,6 +327,7 @@ public class BottomScreenView extends View {
             case GameState.ENEMY_BLACK_ARMS: return COLOR_BLACK_ARMS;
             case GameState.ENEMY_GUN: return COLOR_GUN;
             case GameState.ENEMY_EGGMAN: return COLOR_EGGMAN;
+            case GameState.ENEMY_ARTIFICIAL_CHAOS: return COLOR_ARTIFICIAL_CHAOS;
             default: return COLOR_OTHER_ENEMY;
         }
     }
@@ -342,10 +344,11 @@ public class BottomScreenView extends View {
 
     /** Enemies by kind (GameState.ENEMY_*), for the legend. */
     private int[] countEnemies() {
-        int[] counts = new int[4];
+        int[] counts = new int[GameState.ENEMY_KIND_COUNT];
         if (state.playerValid) {
             for (int i = 0; i < state.enemyCount; i++) {
-                counts[Math.max(0, Math.min(3, (int) state.enemies[i * 4 + 3]))]++;
+                int kind = (int) state.enemies[i * 4 + 3];
+                counts[kind > 0 && kind < GameState.ENEMY_KIND_COUNT ? kind : GameState.ENEMY_OTHER]++;
             }
         }
         return counts;
@@ -384,13 +387,7 @@ public class BottomScreenView extends View {
         if (!state.playerValid) {
             drawText(canvas, "No player in this scene", 16 * dp, textTop, textHeight, GameFont.Align.LEFT, COLOR_TEXT_DIM);
         } else {
-            float x = 16 * dp;
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_BLACK_ARMS, "Black Arms", counts[GameState.ENEMY_BLACK_ARMS]);
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_GUN, "GUN", counts[GameState.ENEMY_GUN]);
-            x = drawLegend(canvas, x, textTop, textHeight, COLOR_EGGMAN, "Eggman", counts[GameState.ENEMY_EGGMAN]);
-            if (counts[GameState.ENEMY_OTHER] > 0) {
-                drawLegend(canvas, x, textTop, textHeight, COLOR_OTHER_ENEMY, "Other", counts[GameState.ENEMY_OTHER]);
-            }
+            drawLegendRow(canvas, textTop, textHeight, counts);
         }
         drawText(canvas, "Range " + Math.round(range), getWidth() - 16 * dp, top + 10 * dp,
             textHeight, GameFont.Align.RIGHT, COLOR_TEXT);
@@ -504,10 +501,48 @@ public class BottomScreenView extends View {
         canvas.drawPath(path, fill);
     }
 
-    private float drawLegend(Canvas canvas, float x, float top, float height, int color, String label, int count) {
-        drawEnemyMark(canvas, x + 7 * dp, top + height / 2, 6 * dp, color);
-        float width = drawText(canvas, label + " " + count, x + 20 * dp, top, height, GameFont.Align.LEFT, COLOR_TEXT);
-        return x + 20 * dp + width + 22 * dp;
+    private static final int[] LEGEND_KINDS = {
+        GameState.ENEMY_BLACK_ARMS, GameState.ENEMY_GUN, GameState.ENEMY_EGGMAN,
+        GameState.ENEMY_ARTIFICIAL_CHAOS, GameState.ENEMY_OTHER,
+    };
+    private static final String[] LEGEND_LABELS = { "Other", "Black Arms", "GUN", "Eggman", "Artificial Chaos" };
+
+    /**
+     * The legend under the radar: every faction always, unknown enemies only while there are
+     * some. If that's wider than the screen, it's scaled down to fit.
+     */
+    private void drawLegendRow(Canvas canvas, float top, float height, int[] counts) {
+        boolean[] shown = new boolean[GameState.ENEMY_KIND_COUNT];
+        float width = 0;
+        for (int kind : LEGEND_KINDS) {
+            shown[kind] = kind != GameState.ENEMY_OTHER || counts[kind] > 0;
+            if (shown[kind]) width += legendWidth(LEGEND_LABELS[kind], counts[kind], height, 1f);
+        }
+        width -= LEGEND_GAP_DP * dp; // no gap after the last entry
+        float scale = Math.min(1f, (getWidth() - 32 * dp) / Math.max(1f, width));
+
+        float x = 16 * dp;
+        float scaledHeight = height * scale;
+        float scaledTop = top + (height - scaledHeight) / 2;
+        for (int kind : LEGEND_KINDS) {
+            if (shown[kind]) {
+                x = drawLegend(canvas, x, scaledTop, scaledHeight, scale, enemyColor(kind),
+                    LEGEND_LABELS[kind], counts[kind]);
+            }
+        }
+    }
+
+    private static final float LEGEND_MARK_DP = 20;
+    private static final float LEGEND_GAP_DP = 22;
+
+    private float legendWidth(String label, int count, float height, float scale) {
+        return (LEGEND_MARK_DP + LEGEND_GAP_DP) * dp * scale + measureText(label + " " + count, height * scale);
+    }
+
+    private float drawLegend(Canvas canvas, float x, float top, float height, float scale, int color, String label, int count) {
+        drawEnemyMark(canvas, x + 7 * dp * scale, top + height / 2, 6 * dp * scale, color);
+        float width = drawText(canvas, label + " " + count, x + LEGEND_MARK_DP * dp * scale, top, height, GameFont.Align.LEFT, COLOR_TEXT);
+        return x + (LEGEND_MARK_DP + LEGEND_GAP_DP) * dp * scale + width;
     }
 
     private void drawTriangle(Canvas canvas, float x, float y, float size, boolean up, int color) {
