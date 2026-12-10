@@ -56,7 +56,7 @@ The **FPS** tab on the bottom screen shows the frame rate the game is actually r
 Tap the tabs at the top of the bottom screen to switch between:
 
 - **Radar**: enemies around Shadow, coloured by faction (Black Arms red, GUN blue, Eggman
-  yellow). The arrow is Shadow, facing up. Tap the radar to change its range.
+  yellow, Artificial Chaos green). The arrow is Shadow, facing up. Tap the radar to change its range.
 - **Story Route**: the stages you've played this story, where each of the current stage's
   missions leads, and the ending each final stage can reach.
 - **FPS**: the game's frame rate.
